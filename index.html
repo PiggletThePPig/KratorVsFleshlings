@@ -1,0 +1,829 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+    <title>Krator vs Fleshlings — 3D Asymmetrical Multiplayer</title>
+    <!-- Google Fonts -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700;900&family=JetBrains+Mono:wght@500;700;800&family=Rubik:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <!-- Stylesheet -->
+    <link rel="stylesheet" href="style.css" />
+    <!-- Three.js, MQTT.js (Server Browser & Relay) & PeerJS CDNs -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script src="https://unpkg.com/mqtt@5.3.4/dist/mqtt.min.js"></script>
+    <script src="https://unpkg.com/peerjs@1.5.2/dist/peerjs.min.js"></script>
+</head>
+<body>
+    <!-- 3D Viewport -->
+    <div id="game-canvas-container"></div>
+
+    <!-- Visual State Overlays -->
+    <div id="calm-sense-vignette"></div>
+    <div id="rage-vignette"></div>
+    <div id="danger-vignette"></div>
+    <div id="invis-vignette"></div>
+    <div id="morph-vignette"></div>
+
+    <!-- Krator Sleep Eyelids & Blackout Screen Transition -->
+    <div id="sleep-overlay">
+        <div id="sleep-eyelid-top" class="sleep-eyelid"></div>
+        <div id="sleep-eyelid-bottom" class="sleep-eyelid"></div>
+        <div id="sleep-status-box" class="hidden">
+            <div id="sleep-title-text" class="sleep-zzz-title">EXHAUSTED — SLEEPING...</div>
+            <div id="sleep-timer-text" class="sleep-zzz-sub">Waking in 5.0s</div>
+        </div>
+    </div>
+
+    <!-- 3D Projected Sound Ripples & Player Nametags -->
+    <div id="world-markers-layer"></div>
+    <!-- Screen-Edge Directional Sound Arrows -->
+    <div id="sound-indicators-layer"></div>
+
+    <!-- ====================================================================
+         1. MAIN MENU SCREEN
+         ==================================================================== -->
+    <div id="menu-screen" class="screen-overlay">
+        <div class="menu-container">
+            <div class="game-logo-header">
+                <h1 class="game-title">Krator vs Fleshlings</h1>
+                <p class="game-subtitle">A 3D First-Person Asymmetrical Voice-Driven Hide &amp; Seek Game in the Eternal Realm</p>
+            </div>
+
+            <div class="menu-grid">
+                <!-- Left Column: Play & Multiplayer Connection -->
+                <div class="panel-card">
+                    <div class="panel-title">
+                        <span>Enter the Realm</span>
+                        <span id="net-status-pill" style="font-size:0.75rem; font-family:var(--font-mono); color:#4ade80;">READY</span>
+                    </div>
+
+                    <div class="field-group">
+                        <label for="username-input">Your Name</label>
+                        <input id="username-input" type="text" class="text-input" maxlength="18" placeholder="Enter username..." value="" />
+                    </div>
+
+                    <div class="customize-btn-wrap">
+                        <button id="menu-customize-btn" class="btn customize-trigger-btn" type="button">
+                            <span class="customize-trigger-top">
+                                <span>✨ Customize Skins &amp; Bling</span>
+                                <span id="menu-shards-pill" class="shard-pill" title="Void Shards — Win rounds to earn Void Shards and unlock cosmetics!">0</span>
+                            </span>
+                            <span id="menu-customize-summary" class="customize-summary-line">🗿 Classic Krator • 🍄 Classic Gnome</span>
+                        </button>
+                    </div>
+
+                    <button id="host-btn" class="btn btn-primary">
+                        <span>Host Game (Create Lobby)</span>
+                    </button>
+
+                    <div class="divider-or"><span>OR JOIN WITH CODE</span></div>
+
+                    <div class="join-row">
+                        <input id="join-code-input" type="text" class="text-input code-input" maxlength="6" placeholder="CODE" />
+                        <button id="join-btn" class="btn btn-secondary" style="white-space: nowrap;">Join Lobby</button>
+                    </div>
+
+                    <p id="menu-error-msg" style="color:#f87171; font-size:0.82rem; min-height:1.1em;"></p>
+
+                    <!-- Microphone Setup & Calibration -->
+                    <div class="mic-widget">
+                        <div class="mic-header-row">
+                            <strong style="font-size:0.84rem; color:var(--border-gold);">Audio &amp; Microphone Check</strong>
+                            <span id="menu-mic-status-badge" class="mic-status-text">MIC OFF</span>
+                        </div>
+                        <div class="mic-btn-group">
+                            <button id="mic-toggle-btn" class="btn btn-secondary btn-sm" type="button">Enable Mic</button>
+                            <button id="mic-loopback-btn" class="btn btn-secondary btn-sm" type="button" title="Hear your own microphone with gain &amp; noise gate applied">🎧 Hear Myself</button>
+                            <button id="audio-test-btn" class="btn btn-secondary btn-sm" type="button" title="Play stereo test chime to check speakers/headphones">🔊 Test Sound</button>
+                        </div>
+
+                        <div class="slider-row">
+                            <span>Mic Device</span>
+                            <select id="mic-device-select" class="select-input select-sm">
+                                <option value="">Default Microphone</option>
+                            </select>
+                        </div>
+
+                        <div class="mic-bar-track" title="Gray = Raw Input | Colored = Active Voice | Gold Line = Noise Gate">
+                            <div id="menu-mic-raw-fill" class="mic-bar-raw-fill"></div>
+                            <div id="menu-mic-fill" class="mic-bar-fill"></div>
+                            <div id="menu-gate-marker" class="mic-gate-marker" style="left: 9%;" title="Noise Gate Threshold"></div>
+                            <div class="mic-zone-marker" style="left: 25%;"></div>
+                            <div class="mic-zone-marker" style="left: 65%;"></div>
+                        </div>
+
+                        <div style="display:flex; justify-content:space-between; font-size:0.7rem; color:var(--text-muted);">
+                            <span style="color:var(--accent-calm);">0-25% Calm</span>
+                            <span style="color:var(--accent-grumble);">25-65% Grumble</span>
+                            <span style="color:var(--accent-rage);">65%+ RAGE</span>
+                        </div>
+
+                        <div class="slider-row">
+                            <span>Mic Gain</span>
+                            <input id="mic-gain-slider" type="range" min="0.5" max="4.5" step="0.1" value="2.0" />
+                            <span id="mic-gain-val" style="font-family:var(--font-mono); font-variant-numeric:tabular-nums; width:38px; text-align:right;">2.0x</span>
+                        </div>
+
+                        <div class="slider-row">
+                            <span>Noise Gate</span>
+                            <input id="mic-gate-slider" type="range" min="0.0" max="0.25" step="0.01" value="0.03" />
+                            <span id="mic-gate-val" style="font-family:var(--font-mono); font-variant-numeric:tabular-nums; width:38px; text-align:right;">3%</span>
+                        </div>
+
+                        <div class="slider-row">
+                            <span>Output Vol</span>
+                            <input id="output-vol-slider" type="range" min="0.2" max="2.0" step="0.05" value="1.0" />
+                            <span id="output-vol-val" style="font-family:var(--font-mono); font-variant-numeric:tabular-nums; width:38px; text-align:right;">100%</span>
+                        </div>
+
+                        <div style="font-size:0.71rem; color:var(--text-muted); line-height:1.3;">
+                            No mic? Use <span class="key-cap">Scroll</span> or hold <span class="key-cap">V</span> (Grumble/Talk) &amp; <span class="key-cap">R</span> (Rage/Scream).
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Right Column: Active Open Lobbies & Game Guide -->
+                <div class="panel-card">
+                    <div class="panel-title">
+                        <span>Active Open Lobbies</span>
+                        <span id="browser-status-badge" style="font-size:0.72rem; font-family:var(--font-mono); color:#f59e0b;">CONNECTING...</span>
+                    </div>
+
+                    <div id="active-lobbies-list" class="player-list" style="min-height: 68px; max-height: 118px;">
+                        <div style="color:var(--text-muted); font-size:0.8rem; text-align:center; padding: 14px 8px;">
+                            Scanning realm for active lobbies...
+                        </div>
+                    </div>
+
+                    <div class="panel-title" style="margin-top:2px;">
+                        <span>Rules of the Realm</span>
+                    </div>
+
+                    <div class="role-guide-box">
+                        <div class="role-pill krator">
+                            <strong>KRATOR (The Angry Stone Giant)</strong>
+                            <b style="color:#4deeea;">Quiet = Calm:</b> Upright wide POV; sees sound ripples through terrain.<br/>
+                            <b style="color:#f59e0b;">Medium = Grumble:</b> Heavy momentum pursuit.<br/>
+                            <b style="color:#f87171;">Loud Roar = RAGE:</b> Sprints on all 4s crushing boulders &amp; Fleshlings, with red tunnel-vision!
+                        </div>
+
+                        <div class="role-pill fleshling">
+                            <strong>FLESHLINGS (Gnomes in Colored Hats)</strong>
+                            Survive until the timer expires! Crouch (<span class="key-cap">C</span> / <span class="key-cap">Ctrl</span>) behind cover and stay quiet. Speaking or sprinting sends sound ripples Calm Krator can detect!
+                        </div>
+
+                        <div class="role-pill">
+                            <strong>3 MAPS &amp; GAMEMODES (Selectable in Lobby)</strong>
+                            <b style="color:#fff;">1. Krator's Realm:</b> Two floating islands; classic hunt with sprint noise rings &amp; destructible boulders.<br/>
+                            <b style="color:#fff;">2. The Meadow:</b> Silent sprint, destructible trees, &amp; hat-colored flower patches to hide in!<br/>
+                            <b style="color:#fff;">3. The Koloss Realm:</b> Any split of Koloss &amp; Fleshlings (1+ each). No berserk rage; max volume drives fast Grumble chase!
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ====================================================================
+         2. LOBBY SCREEN
+         ==================================================================== -->
+    <div id="lobby-screen" class="screen-overlay hidden">
+        <div class="menu-container">
+            <div class="lobby-top-bar">
+                <h2 class="game-title lobby-main-title">Realm Lobby</h2>
+
+                <div class="lobby-code-row">
+                    <div class="room-code-badge">
+                        <div>
+                            <div style="font-size:0.62rem; color:var(--text-muted); text-transform:uppercase; line-height:1.05;">Lobby Code</div>
+                            <div id="lobby-code-display" class="room-code-value">-----</div>
+                        </div>
+                        <button id="copy-code-btn" class="btn btn-secondary btn-sm">Copy Code</button>
+                        <button id="copy-link-btn" class="btn btn-secondary btn-sm">Copy Link</button>
+                    </div>
+
+                    <label class="private-toggle-pill" for="lobby-private-checkbox" title="Private lobbies do not appear in the Open Lobbies list and must be joined directly via code or link.">
+                        <input id="lobby-private-checkbox" type="checkbox" />
+                        <span>🔒 Make Private</span>
+                    </label>
+                </div>
+            </div>
+
+            <div class="lobby-columns">
+                <!-- Left: Players & AI Roster -->
+                <div class="panel-card">
+                    <div class="panel-title">
+                        <span>Players &amp; AI Roster</span>
+                        <span id="lobby-player-count" style="font-size:0.76rem; font-family:var(--font-mono); color:var(--text-muted);">1 Human</span>
+                    </div>
+
+                    <div id="lobby-player-list" class="player-list"></div>
+
+                    <!-- Lobby Text Chat -->
+                    <div class="lobby-chat-widget">
+                        <div class="lobby-chat-header">
+                            <strong>Lobby Chat</strong>
+                        </div>
+                        <div id="lobby-chat-messages" class="lobby-chat-messages">
+                            <div class="chat-empty-hint">No messages yet...</div>
+                        </div>
+                        <div class="lobby-chat-input-row">
+                            <input id="lobby-chat-input" type="text" class="text-input" maxlength="200" autocomplete="off" placeholder="Type a message..." />
+                            <button id="lobby-chat-send-btn" class="btn btn-secondary btn-sm" type="button">Send</button>
+                        </div>
+                    </div>
+
+                    <!-- Microphone Setup & Calibration in Lobby -->
+                    <div class="mic-widget">
+                        <div class="mic-header-row">
+                            <strong style="font-size:0.84rem; color:var(--border-gold);">Audio &amp; Mic</strong>
+                            <span id="lobby-mic-status-badge" class="mic-status-text">MIC OFF</span>
+                        </div>
+                        <div class="mic-btn-group">
+                            <button id="lobby-mic-toggle-btn" class="btn btn-secondary btn-sm" type="button">Enable Mic</button>
+                            <button id="lobby-mic-loopback-btn" class="btn btn-secondary btn-sm" type="button" title="Hear your own microphone with gain &amp; noise gate applied">🎧 Hear Myself</button>
+                            <button id="lobby-audio-test-btn" class="btn btn-secondary btn-sm" type="button" title="Play stereo test chime to check speakers/headphones">🔊 Test Sound</button>
+                        </div>
+
+                        <div class="slider-row">
+                            <span>Mic Device</span>
+                            <select id="lobby-mic-device-select" class="select-input select-sm">
+                                <option value="">Default Microphone</option>
+                            </select>
+                        </div>
+
+                        <div class="mic-bar-track" title="Gray = Raw Input | Colored = Active Voice | Gold Line = Noise Gate">
+                            <div id="lobby-mic-raw-fill" class="mic-bar-raw-fill"></div>
+                            <div id="lobby-mic-fill" class="mic-bar-fill"></div>
+                            <div id="lobby-gate-marker" class="mic-gate-marker" style="left: 9%;" title="Noise Gate Threshold"></div>
+                            <div class="mic-zone-marker" style="left: 25%;"></div>
+                            <div class="mic-zone-marker" style="left: 65%;"></div>
+                        </div>
+
+                        <div style="display:flex; justify-content:space-between; font-size:0.7rem; color:var(--text-muted);">
+                            <span style="color:var(--accent-calm);">0-25% Calm</span>
+                            <span style="color:var(--accent-grumble);">25-65% Grumble</span>
+                            <span style="color:var(--accent-rage);">65%+ RAGE</span>
+                        </div>
+
+                        <div class="slider-row">
+                            <span>Mic Gain</span>
+                            <input id="lobby-mic-gain-slider" type="range" min="0.5" max="4.5" step="0.1" value="2.0" />
+                            <span id="lobby-mic-gain-val" style="font-family:var(--font-mono); font-variant-numeric:tabular-nums; width:38px; text-align:right;">2.0x</span>
+                        </div>
+
+                        <div class="slider-row">
+                            <span>Noise Gate</span>
+                            <input id="lobby-mic-gate-slider" type="range" min="0.0" max="0.25" step="0.01" value="0.03" />
+                            <span id="lobby-mic-gate-val" style="font-family:var(--font-mono); font-variant-numeric:tabular-nums; width:38px; text-align:right;">3%</span>
+                        </div>
+
+                        <div class="slider-row">
+                            <span>Output Vol</span>
+                            <input id="lobby-output-vol-slider" type="range" min="0.2" max="2.0" step="0.05" value="1.0" />
+                            <span id="lobby-output-vol-val" style="font-family:var(--font-mono); font-variant-numeric:tabular-nums; width:38px; text-align:right;">100%</span>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Right: Choose Role & Leader Match Settings -->
+                <div class="panel-card">
+                    <div class="panel-title">
+                        <span>Choose Your Role</span>
+                    </div>
+
+                    <div class="role-selector-cards">
+                        <button id="select-krator-btn" class="role-select-btn">
+                            <h4 id="select-krator-title" style="color:#f87171;">Krator</h4>
+                            <p id="select-krator-desc">Destroy Fleshlings</p>
+                        </button>
+                        <button id="select-fleshling-btn" class="role-select-btn">
+                            <h4 style="color:#4ade80;">Fleshling</h4>
+                            <p id="select-fleshling-desc">Quiet, Hide, Live</p>
+                        </button>
+                        <button id="select-spectator-btn" class="role-select-btn">
+                            <h4 style="color:#38bdf8;">Spectator</h4>
+                            <p>Free-Fly Cam</p>
+                        </button>
+                    </div>
+
+                    <div class="panel-title" style="margin-top:2px;">
+                        <span>Leader Settings</span>
+                        <span id="leader-lock-badge" style="font-size:0.7rem; color:var(--border-gold);">LEADER</span>
+                    </div>
+
+                    <div class="field-group">
+                        <div class="field-row-2">
+                            <div class="field-group">
+                                <label for="lobby-map-select">Map &amp; Gamemode</label>
+                                <select id="lobby-map-select" class="select-input">
+                                    <option value="realm" selected>Map 1: Krator's Realm</option>
+                                    <option value="meadow">Map 2: The Meadow</option>
+                                    <option value="koloss">Map 3: Koloss Realm</option>
+                                </select>
+                            </div>
+                            <div class="field-group">
+                                <label for="round-time-select">Survival Timer</label>
+                                <select id="round-time-select" class="select-input">
+                                    <option value="120">2:00 (Fast)</option>
+                                    <option value="180" selected>3:00 (Standard)</option>
+                                    <option value="240">4:00 (Long)</option>
+                                    <option value="300">5:00 (Eternal)</option>
+                                </select>
+                            </div>
+                        </div>
+                        <div id="lobby-map-desc" class="map-mode-desc-box">
+                            <strong>Krator's Realm:</strong> 1 Krator vs Fleshlings on two floating islands. Sprinting emits noise rings; Krator smashes boulders.
+                        </div>
+                    </div>
+
+                    <div id="lobby-koloss-stepper-group" class="field-group hidden">
+                        <label class="field-label-center">Koloss vs Fleshlings Split</label>
+                        <div class="player-count-stepper">
+                            <button id="decrease-koloss-btn" class="btn btn-secondary stepper-btn" type="button" title="Decrease Koloss Count">&minus;</button>
+                            <div class="stepper-info">
+                                <div id="koloss-count-label" class="stepper-main-val">2 Koloss + 5 Fleshlings</div>
+                                <div id="koloss-count-sub" class="stepper-sub-val">1 Human Koloss &bull; 0 Human Fleshlings</div>
+                            </div>
+                            <button id="increase-koloss-btn" class="btn btn-secondary stepper-btn" type="button" title="Increase Koloss Count">&plus;</button>
+                        </div>
+                    </div>
+
+                    <div class="field-group">
+                        <label class="field-label-center">Total Match Players</label>
+                        <div class="player-count-stepper">
+                            <button id="decrease-players-btn" class="btn btn-secondary stepper-btn" type="button" title="Decrease Total Players">&minus;</button>
+                            <div class="stepper-info">
+                                <div id="max-players-label" class="stepper-main-val">7 Players (1 Krator + 6 Fleshlings)</div>
+                                <div id="max-players-sub" class="stepper-sub-val">1 / 7 Active &bull; 6 AI</div>
+                            </div>
+                            <button id="increase-players-btn" class="btn btn-secondary stepper-btn" type="button" title="Increase Total Players">&plus;</button>
+                        </div>
+                    </div>
+
+                    <div class="field-group lobby-powers-section">
+                        <label class="field-label-center">Power Uses</label>
+                        <div id="lobby-power-uses-row" class="field-row-powers">
+                            <div id="lobby-tremor-uses-group" class="field-group">
+                                <label for="lobby-tremor-uses-select">Tremor Uses</label>
+                                <select id="lobby-tremor-uses-select" class="select-input select-sm">
+                                    <option value="0">0</option>
+                                    <option value="1" selected>1</option>
+                                    <option value="2">2</option>
+                                    <option value="3">3</option>
+                                    <option value="4">4</option>
+                                    <option value="5">5</option>
+                                    <option value="6">6</option>
+                                    <option value="7">7</option>
+                                    <option value="8">8</option>
+                                    <option value="9">9</option>
+                                    <option value="10">10</option>
+                                </select>
+                            </div>
+
+                            <div id="lobby-invis-uses-group" class="field-group">
+                                <label for="lobby-invis-uses-select">Fleshling Power Uses</label>
+                                <select id="lobby-invis-uses-select" class="select-input select-sm">
+                                    <option value="0">0</option>
+                                    <option value="1" selected>1</option>
+                                    <option value="2">2</option>
+                                    <option value="3">3</option>
+                                    <option value="4">4</option>
+                                    <option value="5">5</option>
+                                    <option value="6">6</option>
+                                    <option value="7">7</option>
+                                    <option value="8">8</option>
+                                    <option value="9">9</option>
+                                    <option value="10">10</option>
+                                </select>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="field-group lobby-loadout-group">
+                        <label class="field-label-center">Fleshling Loadout</label>
+                        <div id="lobby-loadout-bar" class="loadout-pill-bar">
+                            <button type="button" class="loadout-pill" data-loadout="invis">👻 Invisiling</button>
+                            <button type="button" class="loadout-pill" data-loadout="morph">🎭 Morphling</button>
+                            <button type="button" class="loadout-pill" data-loadout="rocket">🚀 Launchling</button>
+                            <button type="button" class="loadout-pill" data-loadout="litter">🧱 Litterling</button>
+                        </div>
+                        <div id="lobby-loadout-desc" class="loadout-desc-box">Go invisible for 5 seconds, you still make noise! (5s Cooldown).</div>
+                    </div>
+
+                    <div class="field-row-profile" style="margin-top:auto;">
+                        <div class="field-group">
+                            <label for="lobby-name-input">Your Display Name</label>
+                            <div class="lobby-name-row">
+                                <input id="lobby-name-input" class="text-input" type="text" maxlength="18" placeholder="Enter your name..." />
+                                <button id="lobby-name-save-btn" class="btn btn-secondary btn-sm" type="button">Change</button>
+                            </div>
+                        </div>
+
+                        <div class="field-group">
+                            <label for="hat-color-select">Hat / Team Color</label>
+                            <select id="hat-color-select" class="select-input">
+                                <option value="#ef4444">Crimson Red</option>
+                                <option value="#3b82f6">Sapphire Blue</option>
+                                <option value="#22c55e">Emerald Green</option>
+                                <option value="#eab308">Sun Gold</option>
+                                <option value="#a855f7">Amethyst Purple</option>
+                                <option value="#f97316">Pumpkin Orange</option>
+                                <option value="#06b6d4">Glacier Cyan</option>
+                                <option value="#ec4899">Magenta Rose</option>
+                            </select>
+                        </div>
+                    </div>
+
+                    <div class="field-group customize-lobby-group">
+                        <button id="lobby-customize-btn" class="btn customize-trigger-btn" type="button">
+                            <span class="customize-trigger-top">
+                                <span>✨ Customize Skins &amp; Bling</span>
+                                <span id="lobby-shards-pill" class="shard-pill" title="Void Shards — Win rounds to earn Void Shards and unlock cosmetics!">0</span>
+                            </span>
+                            <span id="lobby-customize-summary" class="customize-summary-line">🗿 Classic Krator • 🍄 Classic Gnome</span>
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <div class="lobby-footer">
+                <button id="leave-lobby-btn" class="btn btn-secondary">Leave Lobby</button>
+                <div id="lobby-status-text" class="status-banner">Waiting for leader to start the hunt...</div>
+                <button id="start-match-btn" class="btn btn-primary">Start Match</button>
+            </div>
+        </div>
+
+        <!-- Modal Prompt to Kick a Player when Decreasing Lobby Size Below Current Human Count -->
+        <div id="kick-decrease-modal" class="modal-backdrop hidden">
+            <div class="modal-card">
+                <div class="panel-title">
+                    <span>Kick Player to Decrease Lobby Size</span>
+                </div>
+                <p id="kick-decrease-desc" style="font-size:0.88rem; color:var(--text-muted); line-height:1.4;">
+                    The lobby is full of human players. Choose a player to kick so the lobby limit immediately decreases by 1:
+                </p>
+                <div id="kick-decrease-list" class="player-list" style="max-height:220px;"></div>
+                <div style="display:flex; justify-content:flex-end; margin-top:6px;">
+                    <button id="kick-decrease-cancel-btn" class="btn btn-secondary btn-sm" type="button">Cancel</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ====================================================================
+         3. IN-GAME HUD
+         ==================================================================== -->
+    <div id="game-hud" class="hidden">
+        <!-- Top Bar -->
+        <div class="hud-top">
+            <div class="hud-pill hud-counts">
+                <div class="hud-count-row">
+                    <span style="color:var(--text-muted);">Role:</span>
+                    <span id="hud-role-label" class="hud-count-val" style="color:var(--border-gold);">KRATOR</span>
+                </div>
+                <div class="hud-count-row">
+                    <span style="color:var(--text-muted);">Fleshlings Alive:</span>
+                    <span id="hud-fleshlings-alive" class="hud-count-val" style="color:#4ade80;">6 / 6</span>
+                </div>
+                <div class="hud-count-row">
+                    <span id="hud-obstacles-label" style="color:var(--text-muted);">Intact Boulders:</span>
+                    <span id="hud-boulders-left" class="hud-count-val" style="color:#d6d3d1;">60</span>
+                </div>
+            </div>
+
+            <div class="hud-pill hud-location-banner">
+                <div id="hud-zone-name" class="hud-zone-title">UPPER LAYER — RUINED CASTLE</div>
+                <div id="hud-zone-desc" class="hud-zone-sub">Ancient Stone Ruins</div>
+            </div>
+
+            <div class="hud-pill hud-timer-box">
+                <div id="hud-timer-label" class="hud-timer-label">Survival Timer</div>
+                <div id="hud-timer-display" class="hud-timer-value">03:00</div>
+            </div>
+        </div>
+
+        <!-- Center Crosshair & Pointer Lock Prompt -->
+        <div class="hud-center">
+            <div id="crosshair"></div>
+            <div id="morph-target-hint" class="morph-target-hint hidden">🎭 [E] Morph → Boulder</div>
+            <div id="pointer-lock-prompt">Click anywhere to lock mouse &amp; look around (<span class="key-cap">ESC</span> to unlock)</div>
+        </div>
+
+        <!-- Event / Kill Feed -->
+        <div id="event-feed"></div>
+
+        <!-- Live Speaking Indicator List (Spectators & Active Voice) -->
+        <div id="hud-speaking-list" class="hud-speaking-list"></div>
+
+        <!-- Grabbed by Krator Wiggle-Free Prompt -->
+        <div id="grabbed-wiggle-banner" class="hidden">
+            GRABBED BY KRATOR! Press <span class="key-cap">SPACE</span> or <span class="key-cap">LMB</span> rapidly to Wiggle Free!
+        </div>
+
+        <!-- Spectator Banner (shown when Fleshling is crushed) -->
+        <div id="spectator-banner" class="hidden">
+            YOU WERE CRUSHED! Spectating Realm — Press <span class="key-cap">Space</span> / <span class="key-cap">C</span> to fly up/down
+        </div>
+
+        <!-- Bottom Bar -->
+        <div class="hud-bottom">
+            <div class="hud-pill hud-voice-panel">
+                <div class="posture-header">
+                    <span id="hud-posture-badge" class="posture-state-badge" style="color:var(--accent-calm);">CALM &amp; OBSERVANT</span>
+                    <span id="hud-vol-percent" style="font-family:var(--font-mono); font-size:0.85rem;">0% VOL</span>
+                </div>
+                <div class="hud-volume-meter">
+                    <div class="mic-zone-marker" style="left: 25%;"></div>
+                    <div class="mic-zone-marker" style="left: 65%;"></div>
+                    <div id="hud-volume-fill" class="hud-volume-fill"></div>
+                </div>
+                <!-- Krator Exhaustion Meter -->
+                <div id="hud-exhaustion-container" class="hud-exhaustion-wrap">
+                    <div class="exhaustion-header">
+                        <span id="hud-exhaustion-title">EXHAUSTION</span>
+                        <span id="hud-exhaustion-val">0%</span>
+                    </div>
+                    <div class="hud-exhaustion-meter">
+                        <div id="hud-exhaustion-fill" class="hud-exhaustion-fill"></div>
+                    </div>
+                </div>
+                <div id="hud-posture-desc" class="posture-desc">
+                    Upright stance • Maximum FOV &amp; acute sound ripple detection
+                </div>
+            </div>
+
+            <div class="hud-pill hud-controls-card" id="hud-controls-help">
+                <div><span class="key-cap">W</span><span class="key-cap">A</span><span class="key-cap">S</span><span class="key-cap">D</span> Move &bull; <span class="key-cap">Space</span> Jump &bull; <span class="key-cap">C</span> / <span class="key-cap">Ctrl</span> Crouch</div>
+                <div><span class="key-cap">Mic</span> or Hold <span class="key-cap">V</span> Grumble/Noise &bull; Hold <span class="key-cap">R</span> / <span class="key-cap">Shift</span> RAGE/Scream</div>
+                <div><span class="key-cap">Scroll Wheel</span> Adjust Base Voice Level &bull; <span class="key-cap">LMB</span> Smash / Squeak</div>
+            </div>
+        </div>
+
+        <!-- Mobile / Touch Controls Overlay -->
+        <div id="mobile-controls" class="mobile-controls-layer hidden">
+            <!-- Quick In-Game Mic Toggle Pill (Touch Mode Only) -->
+            <button id="mob-btn-mic" class="mob-mic-pill" type="button" aria-label="Toggle Microphone">🔇 MIC</button>
+
+            <!-- Left Virtual Thumbstick -->
+            <div id="mobile-joystick-zone" class="mobile-joystick-zone">
+                <div id="mobile-joystick-base" class="mobile-joystick-base">
+                    <div id="mobile-joystick-knob" class="mobile-joystick-knob"></div>
+                </div>
+            </div>
+
+            <!-- Right Touch Action Cluster -->
+            <div id="mobile-action-cluster" class="mobile-action-cluster">
+                <button id="mob-btn-ability" class="mob-action-btn mob-btn-ability" type="button">ABILITY</button>
+                <button id="mob-btn-sprint" class="mob-action-btn mob-btn-sprint" type="button">SPRINT</button>
+                <button id="mob-btn-crouch" class="mob-action-btn mob-btn-crouch" type="button">CROUCH</button>
+                <button id="mob-btn-action" class="mob-action-btn mob-btn-action" type="button">ACTION</button>
+                <button id="mob-btn-jump" class="mob-action-btn mob-btn-jump" type="button">JUMP</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ====================================================================
+         3.5 VICTORY GLOAT CLOSE-UP POP-UP (Shown to everyone before Stat Screen)
+         ==================================================================== -->
+    <div id="gloat-popup" class="gloat-popup-overlay hidden">
+        <div class="gloat-popup-card">
+            <div class="gloat-popup-header">
+                <span id="gloat-winner-badge" class="role-badge krator">KRATOR WINS</span>
+                <span id="gloat-countdown-pill" class="gloat-timer-pill">GLOAT TIME: 5.5s</span>
+            </div>
+            <h2 id="gloat-winner-title" class="game-title" style="font-size: 2.0rem; margin: 2px 0;">KRATOR TRIUMPHS!</h2>
+            <p id="gloat-winner-sub" style="font-size: 0.9rem; color: var(--text-muted); margin-bottom: 6px;">
+                Live Winner Close-Up — Move, Jump, Rage or Speak on Mic to Gloat!
+            </p>
+            <div id="gloat-speaking-list" class="gloat-speaking-list"></div>
+            <div class="gloat-canvas-frame">
+                <div id="gloat-split-grid" class="gloat-split-grid"></div>
+            </div>
+            <div class="gloat-progress-track">
+                <div id="gloat-progress-fill" class="gloat-progress-fill"></div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ====================================================================
+         4. ROUND OVER SCREEN
+         ==================================================================== -->
+    <div id="round-over-screen" class="screen-overlay hidden">
+        <div class="menu-container" style="max-width: 620px; text-align: center;">
+            <h2 id="round-winner-title" class="game-title" style="font-size: 2.1rem;">KRATOR TRIUMPHS!</h2>
+            <p id="round-winner-subtitle" style="font-size: 0.92rem; color: var(--text-muted); margin-top: 4px; margin-bottom: 12px;">
+                Every last Fleshling was crushed beneath eternal stone.
+            </p>
+
+            <div class="panel-card" style="margin-bottom: 10px; text-align: left;">
+                <div class="panel-title"><span>Match Report</span></div>
+                <div class="hud-count-row" style="padding: 2px 0;">
+                    <span>Surviving Fleshlings:</span>
+                    <span id="stat-survivors" class="hud-count-val">0 / 6</span>
+                </div>
+                <div class="hud-count-row" style="padding: 2px 0;">
+                    <span id="stat-boulders-label">Boulders Shattered:</span>
+                    <span id="stat-boulders" class="hud-count-val">24</span>
+                </div>
+                <div class="hud-count-row" style="padding: 2px 0;">
+                    <span>Time Remaining:</span>
+                    <span id="stat-time-left" class="hud-count-val">00:42</span>
+                </div>
+                <div id="stat-shards-banner" class="stat-shards-banner hidden"></div>
+            </div>
+
+            <div class="panel-card" style="margin-bottom: 14px; text-align: left;">
+                <div class="panel-title"><span>Lobby Win Standings</span></div>
+                <div id="stat-standings-list" class="player-list" style="max-height: 200px;"></div>
+            </div>
+
+            <div style="display: flex; justify-content: center; gap: 12px;">
+                <button id="return-lobby-btn" class="btn btn-primary">Return to Lobby</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ====================================================================
+         5. CHARACTER CUSTOMIZE MODAL (Skins + Bling + Live 3D Preview)
+         ==================================================================== -->
+    <div id="customize-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="customize-modal-title">
+        <div class="customize-modal-card">
+            <div class="customize-header">
+                <h2 id="customize-modal-title" class="game-title" style="font-size:1.35rem; line-height:1.1;">Customize Character</h2>
+                <div class="customize-header-right">
+                    <div id="customize-shards-pill" class="shard-pill shard-pill-lg" title="Your Void Shards balance and cosmetic unlocks"></div>
+                    <button id="customize-close-btn" class="btn btn-secondary btn-sm customize-close-x" type="button" aria-label="Close Customize">✕</button>
+                </div>
+            </div>
+
+            <div class="customize-tabs">
+                <button id="customize-tab-fleshling" class="customize-tab-btn is-active" type="button">
+                    <span class="customize-tab-title">🍄 Fleshling</span>
+                    <span id="customize-tab-fleshling-sub" class="customize-tab-sub">Classic Gnome</span>
+                </button>
+                <button id="customize-tab-krator" class="customize-tab-btn" type="button">
+                    <span class="customize-tab-title">🗿 Krator / Koloss</span>
+                    <span id="customize-tab-krator-sub" class="customize-tab-sub">Classic Krator</span>
+                </button>
+            </div>
+
+            <div class="customize-body">
+                <!-- Left: Live 3D Preview -->
+                <div class="customize-preview-col">
+                    <div class="customize-preview-stage">
+                        <div id="customize-preview-canvas" class="customize-preview-canvas" title="Drag left or right to rotate 360°"></div>
+                        <div class="customize-preview-hint">Drag to Rotate 360°</div>
+                        <button id="customize-autospin-btn" class="customize-spin-pill is-active" type="button">⟳ Spin: ON</button>
+                    </div>
+
+                    <div id="customize-pose-bar" class="customize-pose-bar"></div>
+
+                    <div id="customize-hat-color-row" class="customize-hat-color-row">
+                        <span class="customize-mini-label">Hat / Team Color</span>
+                        <div id="customize-hat-swatches" class="hat-swatch-row"></div>
+                    </div>
+
+                    <div class="customize-skin-caption">
+                        <div id="customize-skin-title" class="customize-skin-title">🧙 Classic Gnome</div>
+                        <div id="customize-skin-desc" class="customize-skin-desc">Pointy hat, bushy beard, pure panic.</div>
+                        <div id="customize-unlock-bar" class="customize-unlock-bar hidden"></div>
+                    </div>
+                </div>
+
+                <!-- Right: Mystery Crate Shop + Selectable Skins & Bling -->
+                <div class="customize-options-col">
+                    <div id="customize-crate-banner" class="crate-shop-banner">
+                        <div class="crate-banner-left">
+                            <div class="crate-mini-icon" aria-hidden="true">
+                                <svg width="32" height="32" viewBox="0 0 36 36" fill="none">
+                                    <rect x="4" y="10" width="28" height="21" rx="4" fill="#221738" stroke="#c084fc" stroke-width="1.8"/>
+                                    <path d="M4 15.5 H32" stroke="#d9a34a" stroke-width="2.2"/>
+                                    <rect x="4" y="9" width="28" height="7" rx="3" fill="#311d52" stroke="#d9a34a" stroke-width="1.4"/>
+                                    <polygon points="18,11 23,19 18,28 13,19" fill="#a855f7" stroke="#f3e8ff" stroke-width="1.1"/>
+                                    <polygon points="18,11 18,19 13,19" fill="#e9d5ff" opacity="0.8"/>
+                                </svg>
+                            </div>
+                            <div class="crate-banner-text">
+                                <div class="crate-banner-title">Mystery Realm Crate</div>
+                                <div id="customize-crate-sub" class="crate-banner-sub">Random new cosmetic &bull; <span class="r-common">★ Common</span> &bull; <span class="r-uncommon">★★ Uncommon</span> &bull; <span class="r-rare">★★★ Rare</span></div>
+                            </div>
+                        </div>
+                        <button id="customize-open-crate-btn" class="btn crate-open-btn" type="button">
+                            <span>Open Crate</span>
+                            <span id="customize-crate-cost" class="unlock-btn-cost">100</span>
+                        </button>
+                    </div>
+
+                    <div class="customize-section-head">
+                        <span>Skins</span>
+                        <span style="font-size:0.7rem; color:var(--text-muted);">Click locked to preview</span>
+                    </div>
+                    <div id="customize-skins-grid" class="skin-card-grid"></div>
+
+                    <div id="customize-loadout-section" class="customize-loadout-section">
+                        <div class="customize-section-head" style="margin-top:7px;">
+                            <span>Fleshling Loadout</span>
+                        </div>
+                        <div id="customize-loadout-grid" class="customize-loadout-grid"></div>
+                        <div id="customize-loadout-desc" class="loadout-desc-box customize-loadout-desc-box">Go invisible for 5 seconds, you still make noise! (5s Cooldown).</div>
+                    </div>
+
+                    <div class="customize-section-head" style="margin-top:7px;">
+                        <span>Bling Accessories</span>
+                        <button id="customize-clear-bling-btn" class="customize-link-btn" type="button">Clear All</button>
+                    </div>
+                    <div id="customize-bling-grid" class="customize-bling-grid"></div>
+                </div>
+            </div>
+
+            <div class="customize-footer">
+                <span class="customize-saved-note">✓ Settings saved automatically</span>
+                <button id="customize-done-btn" class="btn btn-primary btn-sm" type="button">Done</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ====================================================================
+         6. MYSTERY REALM CRATE (LOOT BOX OPENING ANIMATION OVERLAY)
+         ==================================================================== -->
+    <div id="lootbox-overlay" class="lootbox-overlay hidden" role="dialog" aria-modal="true" aria-label="Mystery Realm Crate Opening">
+        <div id="lootbox-rays" class="lootbox-rays"></div>
+        <div id="lootbox-particles" class="lootbox-particles"></div>
+        <div id="lootbox-flash" class="lootbox-flash"></div>
+
+        <button id="lootbox-skip-btn" class="btn btn-secondary btn-sm lootbox-skip-btn" type="button">Skip ⏭</button>
+
+        <div class="lootbox-stage">
+            <!-- Phase 1: Shaking Arcane Relic Crate -->
+            <div id="lootbox-phase-shake" class="lootbox-phase hidden">
+                <div class="lootbox-crate-aura"></div>
+                <div class="lootbox-crate-art">
+                    <svg width="144" height="144" viewBox="0 0 120 120" fill="none">
+                        <defs>
+                            <linearGradient id="crateBodyG" x1="16" y1="30" x2="104" y2="108" gradientUnits="userSpaceOnUse">
+                                <stop offset="0%" stop-color="#3b1d6a"/>
+                                <stop offset="100%" stop-color="#170d2c"/>
+                            </linearGradient>
+                            <linearGradient id="crateLidG" x1="14" y1="22" x2="106" y2="54" gradientUnits="userSpaceOnUse">
+                                <stop offset="0%" stop-color="#5828a0"/>
+                                <stop offset="100%" stop-color="#2a144d"/>
+                            </linearGradient>
+                        </defs>
+                        <rect x="14" y="42" width="92" height="62" rx="10" fill="url(#crateBodyG)" stroke="#d9a34a" stroke-width="3.5"/>
+                        <rect x="10" y="24" width="100" height="26" rx="8" fill="url(#crateLidG)" stroke="#f3c46b" stroke-width="3.5"/>
+                        <path d="M26 42 V104 M94 42 V104" stroke="#d9a34a" stroke-width="4" opacity="0.72"/>
+                        <path d="M10 50 H110" stroke="#f3c46b" stroke-width="4"/>
+                        <!-- Glowing Purple Relic Crystal Lock -->
+                        <polygon points="60,30 78,59 60,90 42,59" fill="#9333ea" stroke="#f5f3ff" stroke-width="2.5" stroke-linejoin="round"/>
+                        <polygon points="60,30 60,60 42,59" fill="#e9d5ff" opacity="0.82"/>
+                        <polygon points="60,30 78,59 60,60" fill="#a855f7"/>
+                        <polygon points="42,59 60,60 60,90" fill="#7e22ce"/>
+                        <polygon points="78,59 60,90 60,60" fill="#4c1d95"/>
+                    </svg>
+                </div>
+                <div class="lootbox-status-title">UNLOCKING REALM CRATE...</div>
+            </div>
+
+            <!-- Phase 2: High-Speed Roulette Strip -->
+            <div id="lootbox-phase-spin" class="lootbox-phase hidden">
+                <div class="lootbox-spin-title">ROLLING COSMETIC...</div>
+                <div id="lootbox-reel-wrap" class="lootbox-reel-wrap">
+                    <div id="lootbox-needle" class="lootbox-needle"></div>
+                    <div id="lootbox-reel-track" class="lootbox-reel-track"></div>
+                </div>
+            </div>
+
+            <!-- Phase 3: Rarity Burst & Unlocked Item Showcase -->
+            <div id="lootbox-phase-reveal" class="lootbox-phase hidden">
+                <div id="lootbox-reveal-card" class="lootbox-reveal-card rarity-common">
+                    <div id="lootbox-reveal-rarity" class="lootbox-reveal-rarity">★ COMMON</div>
+                    <div id="lootbox-reveal-cat" class="lootbox-reveal-cat">FLESHLING SKIN</div>
+                    <div id="lootbox-reveal-icon" class="lootbox-reveal-icon">🧙‍♂️</div>
+                    <div id="lootbox-reveal-name" class="lootbox-reveal-name">Wizard</div>
+                    <div id="lootbox-reveal-desc" class="lootbox-reveal-desc">Starry arcane robes and twinkling aura.</div>
+                </div>
+                <div class="lootbox-reveal-actions">
+                    <button id="lootbox-equip-btn" class="btn btn-primary" type="button">✨ Equip Now</button>
+                    <button id="lootbox-again-btn" class="btn crate-open-btn" type="button">Open Another</button>
+                    <button id="lootbox-close-btn" class="btn btn-secondary" type="button">Keep &amp; Close</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Game Modules -->
+    <script src="audio.js"></script>
+    <script src="map.js"></script>
+    <script src="entities.js"></script>
+    <script src="skins.js"></script>
+    <script src="skins_fleshling.js"></script>
+    <script src="skins_krator.js"></script>
+    <script src="customize.js"></script>
+    <script src="ai.js"></script>
+    <script src="network.js"></script>
+    <script src="main.js"></script>
+</body>
+</html>

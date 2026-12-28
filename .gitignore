@@ -1,0 +1,10 @@
+# OS / Editor
+.DS_Store
+Thumbs.db
+Desktop.ini
+.vscode/
+.idea/
+
+# Archives & local logs
+*.zip
+*.log
