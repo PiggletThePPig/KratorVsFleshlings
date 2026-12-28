@@ -1098,7 +1098,9 @@ class GameApp {
             this.renderer.setViewport(0, 0, window.innerWidth, window.innerHeight);
             if (screenName === 'PLAYING') {
                 this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, this.isMobileTouch ? 1.25 : 1.5));
-                this.renderer.shadowMap.autoUpdate = true;
+                // Shadows refresh every 2nd frame while playing (see animate), which pays for the sky
+                this.renderer.shadowMap.autoUpdate = false;
+                this.renderer.shadowMap.needsUpdate = true;
             } else if (screenName === 'GLOAT') {
                 this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.25));
                 this.renderer.shadowMap.autoUpdate = false;
@@ -4130,8 +4132,8 @@ class GameApp {
             for (let j = 0; j < this.map.wallBoxes.length; j++) {
                 const wb = this.map.wallBoxes[j];
                 if (b.y + b.radius * 0.6 <= wb.minY || b.y - b.radius * 0.6 >= wb.maxY) continue;
-                const cx = Math.max(wb.minX, Math.min(b.x, wb.maxX));
-                const cz = Math.max(wb.minZ, Math.min(b.z, wb.maxZ));
+                const { x: cx, z: cz } = this.map.closestPointOnSolid(wb, b.x, b.z, b.y - b.radius * 0.6, b.y + b.radius * 0.6, {});
+                if (wb.slope && b.y - b.radius * 0.6 >= this.map.solidTopAt(wb, cz)) continue;
                 const dx = b.x - cx;
                 const dz = b.z - cz;
                 if (dx * dx + dz * dz <= (b.radius * 0.75) * (b.radius * 0.75)) {
@@ -4478,28 +4480,32 @@ class GameApp {
         entity.velocity.y -= grav * dt;
         const preImpactVy = entity.velocity.y;
 
-        // Advance horizontal position
-        entity.position.x += entity.velocity.x * dt;
-        entity.position.z += entity.velocity.z * dt;
-
         const radius = entity.role === 'krator' ? 1.75 : 0.48;
         const height = entity.role === 'krator' ? 6.5 : (entity.isCrouching ? 0.65 : 1.15);
         const canBreakBoulders = entity.role === 'krator' && entity.rageBlend >= 0.35 && !entity.isSleeping;
 
-        this.map.resolveHorizontalCollisions(
-            entity.position,
-            radius,
-            entity.position.y,
-            entity.position.y + height,
-            canBreakBoulders,
-            (boulderId) => {
-                if (this.net.isHost) {
-                    this.handleBoulderDestroyAuthority(boulderId, entity.id);
-                } else if (entity === this.myEntity) {
-                    this.net.sendToHost({ type: 'CLIENT_BOULDER_HIT', boulderId });
+        // Advance horizontal position. Very fast moves (rocket launches, throws) are split into short
+        // steps so nobody can skip through a wall between two frames; normal walking is a single step.
+        const travel = Math.hypot(entity.velocity.x, entity.velocity.z) * dt;
+        const moveSteps = Math.max(1, Math.min(8, Math.ceil(travel / 0.4)));
+        for (let ms = 0; ms < moveSteps; ms++) {
+            entity.position.x += entity.velocity.x * dt / moveSteps;
+            entity.position.z += entity.velocity.z * dt / moveSteps;
+            this.map.resolveHorizontalCollisions(
+                entity.position,
+                radius,
+                entity.position.y,
+                entity.position.y + height,
+                canBreakBoulders,
+                (boulderId) => {
+                    if (this.net.isHost) {
+                        this.handleBoulderDestroyAuthority(boulderId, entity.id);
+                    } else if (entity === this.myEntity) {
+                        this.net.sendToHost({ type: 'CLIENT_BOULDER_HIT', boulderId });
+                    }
                 }
-            }
-        );
+            );
+        }
 
         // Advance vertical position & check overhead ceiling collision first
         const prevFootY = entity.position.y;
@@ -4517,7 +4523,10 @@ class GameApp {
         // When falling (velocity.y <= 0), query ground from max(prevFootY, position.y) so fast falls NEVER tunnel through elevated decks!
         const stepUpTol = entity.onGround ? 1.8 : 0.65;
         const groundQueryY = entity.velocity.y <= 0 ? Math.max(prevFootY, entity.position.y) : entity.position.y;
-        const groundY = this.map.getGroundHeight(entity.position.x, entity.position.z, groundQueryY, stepUpTol);
+        const groundY = Math.max(
+            this.map.getGroundHeight(entity.position.x, entity.position.z, groundQueryY, stepUpTol),
+            this.map.getSolidTopHeight(entity.position.x, entity.position.z, groundQueryY)
+        );
 
         if (groundY > -999 && entity.position.y <= groundY && (entity.velocity.y <= 0 || entity.onGround || (groundY - entity.position.y) <= 0.65)) {
             const wasThrown = entity.role === 'fleshling' && entity.isThrown;
@@ -4911,6 +4920,13 @@ class GameApp {
         if (this.state === 'GLOAT') {
             this.updateAndRenderGloatPopup(dt, elapsed);
         } else {
+            // On a struggling computer (under ~33 FPS for a few seconds) drop the gradient sky and fall
+            // back to the plain sky color, which is cheaper to draw
+            this.frameAvg = (this.frameAvg || 0.016) + (dt - (this.frameAvg || 0.016)) * 0.015;
+            if (this.frameAvg > 0.030 && this.map.skyDome) this.map.skyDome.visible = false;
+
+            this.shadowFrame = !this.shadowFrame;
+            if (this.shadowFrame) this.renderer.shadowMap.needsUpdate = true;
             this.renderer.render(this.scene, this.camera);
         }
     }

@@ -67,48 +67,107 @@ class RealmMap {
         }
         this.buildWaypoints();
         this.applyAntiZFightingPass();
+        this.applyFacetTint();
     }
 
-    // Robust universal anti-Z-fighting pass across every structural mesh on every map:
-    // Applies deterministic sub-centimeter plane separation so no two faces are ever mathematically coplanar,
-    // plus polygonOffset on thin surface decals so ground overlays never flicker against floors.
+    // Anti-flicker pass: grows every block outward by its own tiny fixed amount (2mm..9mm per side).
+    // Touching blocks overlap by a hair instead of separating, so no gap can open between them however
+    // long they are, and no two faces share exactly the same plane.
     applyAntiZFightingPass() {
         let idx = 0;
+        const size = new THREE.Vector3();
         const visit = (obj) => {
-            if (obj && obj.geometry && obj.position && obj.scale) {
-                const isMainDeck = !!obj.userData?.isMainDeck;
-                const isSurfaceDecal = !!obj.userData?.isSurfaceDecal;
-
-                if (isSurfaceDecal && obj.material) {
+            if (obj.isMesh && obj.geometry && !obj.userData.isSky) {
+                if (obj.userData.isSurfaceDecal) {
                     obj.material.polygonOffset = true;
                     obj.material.polygonOffsetFactor = -2;
                     obj.material.polygonOffsetUnits = -2;
-                } else if (!isMainDeck && !obj.isInstancedMesh && obj.geometry.type !== 'BufferGeometry') {
-                    // Deterministic golden-ratio micro-offset (3mm..11mm): invisible to the eye,
-                    // completely eliminates coplanar Z-fighting at any camera angle or distance!
-                    const h1 = ((idx * 2654435761) >>> 0) / 4294967295;
-                    const h2 = (((idx + 17) * 2246822519) >>> 0) / 4294967295;
-                    const h3 = (((idx + 53) * 3266489917) >>> 0) / 4294967295;
-                    const epsX = (h1 - 0.5) * 0.014;
-                    const epsY = (h2 - 0.5) * 0.014;
-                    const epsZ = (h3 - 0.5) * 0.014;
-                    obj.position.x += epsX;
-                    obj.position.y += epsY;
-                    obj.position.z += epsZ;
-                    const sEps = 1.0 - (0.0004 + h1 * 0.0009);
-                    obj.scale.x *= sEps;
-                    obj.scale.y *= sEps;
-                    obj.scale.z *= sEps;
+                } else if (obj.userData.isMainDeck) {
+                    // Floor slabs: overlap their neighbors sideways, keep the walking height exact
+                    if (!obj.geometry.boundingBox) obj.geometry.computeBoundingBox();
+                    obj.geometry.boundingBox.getSize(size);
+                    obj.scale.x *= 1 + 0.02 / size.x;
+                    obj.scale.z *= 1 + 0.02 / size.z;
+                } else if (!obj.isInstancedMesh && obj.geometry.type !== 'BufferGeometry') {
+                    const grow = 0.002 + ((idx * 0.618034) % 1) * 0.007;
+                    if (!obj.geometry.boundingBox) obj.geometry.computeBoundingBox();
+                    obj.geometry.boundingBox.getSize(size);
+                    obj.scale.x *= 1 + (grow * 2) / Math.max(0.1, size.x);
+                    obj.scale.y *= 1 + (grow * 2) / Math.max(0.1, size.y);
+                    obj.scale.z *= 1 + (grow * 2) / Math.max(0.1, size.z);
                 }
                 idx++;
             }
-            if (obj && obj.children) {
-                for (let i = 0; i < obj.children.length; i++) {
-                    visit(obj.children[i]);
-                }
-            }
+            for (let i = 0; i < obj.children.length; i++) visit(obj.children[i]);
         };
         visit(this.mapGroup);
+    }
+
+    // Soft gradient sky in the map's own colors (sits behind everything, ignores fog)
+    addSkyDome(top, horizon, below) {
+        const mat = new THREE.ShaderMaterial({
+            uniforms: {
+                top: { value: new THREE.Color(top) },
+                horizon: { value: new THREE.Color(horizon) },
+                below: { value: new THREE.Color(below) }
+            },
+            // The gradient is worked out per corner of the dome, not per pixel, to keep it nearly free
+            vertexShader: `uniform vec3 top; uniform vec3 horizon; uniform vec3 below; varying vec3 vCol;
+                void main() {
+                    float h = normalize(position).y;
+                    vCol = h > 0.0 ? mix(horizon, top, pow(min(1.0, h * 1.7), 0.6)) : mix(horizon, below, min(1.0, -h * 3.0));
+                    gl_Position = (projectionMatrix * vec4(mat3(modelViewMatrix) * position, 1.0)).xyww;
+                }`,
+            fragmentShader: `varying vec3 vCol;
+                void main() { gl_FragColor = vec4(vCol + (fract(dot(gl_FragCoord.xy, vec2(0.7548777, 0.5698403))) - 0.5) / 255.0, 1.0); }`,
+            side: THREE.BackSide,
+            depthWrite: false,
+            fog: false
+        });
+        const sky = new THREE.Mesh(new THREE.SphereGeometry(100, 16, 48), mat);
+        sky.userData = { isSky: true };
+        sky.renderOrder = 10; // after the scenery, so only visible sky pixels are drawn
+        sky.frustumCulled = false;
+        this.skyDome = sky;
+        this.mapGroup.add(sky);
+    }
+
+    // Break up the big flat floors and walls with faint low-poly facets.
+    // Only touches large scenery: boulders, trees, spikes and other morph props keep their plain look,
+    // so a disguised Morphling never stands out.
+    applyFacetTint() {
+        const cache = new Map();
+        const size = new THREE.Vector3();
+        this.mapGroup.children.forEach(obj => {
+            if (!obj.isMesh || obj.isInstancedMesh || obj.userData.isSky || !obj.material.isMeshStandardMaterial) return;
+            if (!obj.geometry.boundingBox) obj.geometry.computeBoundingBox();
+            obj.geometry.boundingBox.getSize(size);
+            if (Math.max(size.x, size.y, size.z) < 9.5 || obj.geometry.type === 'DodecahedronGeometry') return;
+            let m = cache.get(obj.material);
+            if (!m) {
+                m = obj.material.clone();
+                m.onBeforeCompile = (sh) => {
+                    sh.vertexShader = sh.vertexShader
+                        .replace('#include <common>', '#include <common>\nvarying vec2 vFacetUv;')
+                        .replace('#include <begin_vertex>', `#include <begin_vertex>
+                            vec3 fPos = (modelMatrix * vec4(position, 1.0)).xyz;
+                            vec3 fN = abs(mat3(modelMatrix) * normal);
+                            vec2 fPlane = (fN.y >= fN.x && fN.y >= fN.z) ? fPos.xz : (fN.x > fN.z ? fPos.zy : fPos.xy);
+                            vFacetUv = vec2(fPlane.x + fPlane.y * 0.5, fPlane.y) / 4.2 + 0.37;`);
+                    sh.fragmentShader = sh.fragmentShader
+                        .replace('#include <common>', `#include <common>
+                            varying vec2 vFacetUv;`)
+                        .replace('#include <color_fragment>', `#include <color_fragment>
+                            vec2 fIn = fract(vFacetUv);
+                            vec3 fP = fract(vec3(vFacetUv - fIn, step(1.0, fIn.x + fIn.y) * 7.0) * vec3(0.1031, 0.1030, 0.0973));
+                            fP += dot(fP, fP.yzx + 33.33);
+                            diffuseColor.rgb *= 0.945 + 0.11 * fract((fP.x + fP.y) * fP.z);`);
+                };
+                m.customProgramCacheKey = () => 'facet-tint';
+                cache.set(obj.material, m);
+            }
+            obj.material = m;
+        });
     }
 
     // Add a sloped ramp underside collider: blocks ground-level entities from walking sideways/underneath
@@ -134,6 +193,8 @@ class RealmMap {
             roughness,
             metalness,
             flatShading: true,
+            // Cast shadows from the sun-facing side, so light cannot leak in where a roof rests on a wall
+            shadowSide: THREE.FrontSide,
             emissive,
             emissiveIntensity
         });
@@ -165,6 +226,58 @@ class RealmMap {
             });
         }
         return mesh;
+    }
+
+    // Add a round (optionally tapered) solid: r0 = radius at the bottom, r1 = radius at the top.
+    // smallOnly = blocks Fleshlings but not giants (they step over spikes and under toadstool caps).
+    addRoundCollider(x, z, minY, maxY, r0, r1 = r0, smallOnly = false) {
+        const r = Math.max(r0, r1);
+        this.wallBoxes.push({
+            minX: x - r, maxX: x + r, minY, maxY, minZ: z - r, maxZ: z + r,
+            round: { x, z, r0, r1 }, smallOnly
+        });
+    }
+
+    // Closest point of a solid to (x, z), for a body reaching from footY to headY
+    closestPointOnSolid(b, x, z, footY, headY, out) {
+        if (!b.round) {
+            out.x = Math.max(b.minX, Math.min(x, b.maxX));
+            out.z = Math.max(b.minZ, Math.min(z, b.maxZ));
+            return out;
+        }
+        const c = b.round;
+        const h = b.maxY - b.minY;
+        const tLow = Math.max(0, Math.min(1, (footY - b.minY) / h));
+        const tHigh = Math.max(0, Math.min(1, (headY - b.minY) / h));
+        const r = c.r0 + (c.r1 - c.r0) * (c.r1 > c.r0 ? tHigh : tLow);
+        const dx = x - c.x;
+        const dz = z - c.z;
+        const d = Math.sqrt(dx * dx + dz * dz);
+        const k = d > r ? r / d : 1;
+        out.x = c.x + dx * k;
+        out.z = c.z + dz * k;
+        out.r = r;
+        return out;
+    }
+
+    // Height of a solid's top at z (guard walls beside the tunnel ramp slope down with it)
+    solidTopAt(b, z) {
+        if (!b.slope) return b.maxY;
+        const t = Math.max(0, Math.min(1, (z - b.slope.z0) / (b.slope.z1 - b.slope.z0)));
+        return b.slope.y0 + (b.slope.y1 - b.slope.y0) * t;
+    }
+
+    // Flat top of a solid block directly under (x, z), so landing on a roof, wall or rock holds you
+    // up instead of dropping you inside it and throwing you out of the side.
+    getSolidTopHeight(x, z, footY) {
+        let best = -Infinity;
+        for (let i = 0; i < this.wallBoxes.length; i++) {
+            const b = this.wallBoxes[i];
+            if (b.round || x < b.minX || x > b.maxX || z < b.minZ || z > b.maxZ) continue;
+            const top = this.solidTopAt(b, z);
+            if (top <= footY + 0.2 && top > best) best = top;
+        }
+        return best;
     }
 
     // Add a walkable flat deck or sloped ramp
@@ -241,6 +354,7 @@ class RealmMap {
     buildEnvironment() {
         this.scene.background = new THREE.Color(0x090710);
         this.scene.fog = new THREE.FogExp2(0x0d0a16, 0.0038);
+        this.addSkyDome(0x090710, 0x2b1d47, 0x06040c);
 
         // Ambient & Hemisphere light so both upper stone ruins and lower gritty cavities are readable
         const hemi = new THREE.HemisphereLight(0xb8c7ff, 0x4d3624, 0.68);
@@ -261,6 +375,7 @@ class RealmMap {
         dirLight.shadow.camera.top = d;
         dirLight.shadow.camera.bottom = -d;
         dirLight.shadow.bias = -0.0005;
+        dirLight.shadow.normalBias = 0.32;
         this.mapGroup.add(dirLight);
 
         // Secondary rim light from the void below
@@ -416,6 +531,7 @@ class RealmMap {
             sg.add(s2);
             sg.position.set(sx, 0, sz);
             this.mapGroup.add(sg);
+            this.addRoundCollider(sx, sz, 0, 0 + 2.3, 0.55, 0, true);
             this.morphProps.push({ type: 'spike', label: 'Stone Spike', x: sx, y: 0, z: sz, centerY: 1.1, radius: 1.3, isUpper: false });
         });
     }
@@ -434,6 +550,9 @@ class RealmMap {
         // Single solid stone wedge from Z = 48 (Y = 0) to Z = -22 (Y = 34), solid all the way down to Y = 0.02
         // Zero stair-steps, zero overhang at top/bottom, and zero overlapping faces!
         this.createRampWedgeMesh(0, 21.96, 48.0, 0.02, -22.0, 33.98, 0.02, rampStoneMat);
+
+        // The wedge is solid rock underneath, like every other ramp
+        this.addRampUnderCollider(-11.0, 11.0, 48.0, 0.0, -22.0, 34.0, 0.0);
 
         // Register walkable surfaces for the Connecting Ramp:
         // - Inside the covered tunnel (Z in [13.5, 32.0]), ceilingY = 29.8 keeps players beneath the Upper Layer South Overhang!
@@ -467,8 +586,8 @@ class RealmMap {
         this.createRampWedgeMesh(-12.2, 2.4, 48.0, 3.6, 32.0, 14.5, 0.02, tunnelWallMat);
         this.createRampWedgeMesh(12.2, 2.4, 48.0, 3.6, 32.0, 14.5, 0.02, tunnelWallMat);
         this.wallBoxes.push(
-            { minX: -13.4, maxX: -11.0, minY: 0, maxY: 14.5, minZ: 32.0, maxZ: 48.0 },
-            { minX: 11.0, maxX: 13.4, minY: 0, maxY: 14.5, minZ: 32.0, maxZ: 48.0 }
+            { minX: -13.4, maxX: -11.0, minY: 0, maxY: 14.5, minZ: 32.0, maxZ: 48.0, slope: { z0: 32.0, y0: 14.5, z1: 48.0, y1: 3.6 } },
+            { minX: 11.0, maxX: 13.4, minY: 0, maxY: 14.5, minZ: 32.0, maxZ: 48.0, slope: { z0: 32.0, y0: 14.5, z1: 48.0, y1: 3.6 } }
         );
 
         // Lower Tunnel Portal Archway at Z = 32.0 framing the tunnel entrance into the Upper Island rock mass
@@ -537,6 +656,10 @@ class RealmMap {
 
         deckPieces.forEach(p => {
             const geo = new THREE.BoxGeometry(p.sx, 4, p.sz);
+            // Leave out the side walls buried between neighboring slabs: they showed as a dotted line at the joints
+            // (box faces are 6 indices each, in the order +X, -X, then the rest)
+            const buried = p.cx < 0 ? [0] : (p.cx > 0 ? [1] : [0, 1]);
+            geo.setIndex(Array.from(geo.index.array).filter((_, i) => !buried.includes(Math.floor(i / 6))));
             const mesh = new THREE.Mesh(geo, upperStoneMat);
             mesh.position.set(p.cx, 32, p.cz);
             mesh.castShadow = true;
@@ -667,6 +790,7 @@ class RealmMap {
             sg.add(s2);
             sg.position.set(sx, 34.0, sz);
             this.mapGroup.add(sg);
+            this.addRoundCollider(sx, sz, 34.0, 34.0 + 2.3, 0.55, 0, true);
             this.morphProps.push({ type: 'spike', label: 'Stone Spike', x: sx, y: 34.0, z: sz, centerY: 35.1, radius: 1.3, isUpper: true });
         });
     }
@@ -838,11 +962,10 @@ class RealmMap {
         this.mapGroup.add(tier3);
 
         // Solid collider for the Scraggly Tower shaft (Y in [34.0, 47.8]) so players on the ground at Y=34 cannot walk through the tower base!
-        this.wallBoxes.push({
-            minX: tx - 8.6, maxX: tx + 8.6,
-            minY: 34.0, maxY: 47.8,
-            minZ: tz - 8.6, maxZ: tz + 8.6
-        });
+        // Three round tiers matching the visible stone (it flares out at the foot and under the crown)
+        this.addRoundCollider(tx, tz, 34.0, 39.2, 9.8, 8.3);
+        this.addRoundCollider(tx, tz, 39.2, 44.2, 8.3, 7.5);
+        this.addRoundCollider(tx, tz, 44.2, 47.8, 7.5, 8.8);
 
         // Tower Crown Walkable Platform at Y = 47.8..49.6: X in [-56.5, -35.5], Z in [-62, -44]
         // East edge is at X = -35.5, only 5.0m from Castle Roof Jump Ledge at X = -30.5!
@@ -855,7 +978,7 @@ class RealmMap {
             [-54.5, -60.0, 7.0], [-54.5, -46.0, 5.5], [-46.0, -60.5, 8.5], [-46.0, -45.5, 6.0]
         ];
         spireOffsets.forEach(([sx, sz, sh]) => {
-            this.addWallBox(sx, 50.0, sz, 3.2, 0.8, 3.2, cragMat, 0, false);
+            this.addWallBox(sx, 50.0, sz, 3.2, 0.8, 3.2, cragMat, 0, true);
             const spireGeo = new THREE.ConeGeometry(1.65, sh, 6);
             const spire = new THREE.Mesh(spireGeo, towerMat);
             spire.position.set(sx, 49.6 + sh * 0.5, sz);
@@ -863,11 +986,7 @@ class RealmMap {
             spire.receiveShadow = true;
             this.mapGroup.add(spire);
 
-            this.wallBoxes.push({
-                minX: sx - 1.5, maxX: sx + 1.5,
-                minY: 49.6, maxY: 49.6 + sh,
-                minZ: sz - 1.5, maxZ: sz + 1.5
-            });
+            this.addRoundCollider(sx, sz, 49.6, 49.6 + sh, 1.6, 0);
         });
 
         // Glowing ancient beacon crystal floating atop the Scraggly Tower
@@ -953,14 +1072,16 @@ class RealmMap {
                 midMesh.castShadow = true;
                 midMesh.receiveShadow = true;
                 this.mapGroup.add(midMesh);
-                this.wallBoxes.push({
-                    minX: Math.min(centerX + side * 9.5, centerX + side * 14.8),
-                    maxX: Math.max(centerX + side * 9.5, centerX + side * 14.8),
-                    minY: 8.5,
-                    maxY: 15.6,
-                    minZ: rz - 1.1,
-                    maxZ: rz + 1.1
-                });
+                // Four short stacked solids follow the slant of the bone
+                for (let k = 0; k < 4; k++) {
+                    const segY = 8.5 + (k + 0.5) * 1.775;
+                    const segX = centerX + side * (12.15 - (segY - 12.0) * Math.tan(0.58));
+                    this.wallBoxes.push({
+                        minX: segX - 1.55, maxX: segX + 1.55,
+                        minY: segY - 0.89, maxY: segY + 0.89,
+                        minZ: rz - 1.1, maxZ: rz + 1.1
+                    });
+                }
 
                 // 3. Upper rib arch segment sloping upward toward the central dorsal spine (rotation.z = -side * 0.24 so center is highest!)
                 const topGeo = new THREE.BoxGeometry(9.2, 1.9, 2.0);
@@ -970,14 +1091,15 @@ class RealmMap {
                 topMesh.castShadow = true;
                 topMesh.receiveShadow = true;
                 this.mapGroup.add(topMesh);
-                this.wallBoxes.push({
-                    minX: Math.min(centerX + side * 1.0, centerX + side * 10.2),
-                    maxX: Math.max(centerX + side * 1.0, centerX + side * 10.2),
-                    minY: 14.8,
-                    maxY: 17.6,
-                    minZ: rz - 1.1,
-                    maxZ: rz + 1.1
-                });
+                for (let k = 0; k < 3; k++) {
+                    const off = 1.1 + (k + 0.5) * 3.0;
+                    const segY = 16.1 - (off - 5.6) * Math.tan(0.24);
+                    this.wallBoxes.push({
+                        minX: centerX + side * off - 1.5, maxX: centerX + side * off + 1.5,
+                        minY: segY - 1.15, maxY: segY + 1.15,
+                        minZ: rz - 1.1, maxZ: rz + 1.1
+                    });
+                }
             });
         }
 
@@ -1020,11 +1142,7 @@ class RealmMap {
             lowFang.castShadow = true;
             lowFang.receiveShadow = true;
             this.mapGroup.add(lowFang);
-            this.wallBoxes.push({
-                minX: centerX + fx - 1.4, maxX: centerX + fx + 1.4,
-                minY: 0.0, maxY: 4.5,
-                minZ: 51.6, maxZ: 54.4
-            });
+            this.addRoundCollider(centerX + fx, 53, 0.0, 4.5, 1.45, 0);
             this.morphProps.push({ type: 'spike', label: 'Bone Spike', x: centerX + fx, y: 0, z: 53, centerY: 1.8, radius: 1.8, isUpper: false });
 
             // Upper jaw fang pointing down (Y in [10.0, 14.2])
@@ -1033,11 +1151,7 @@ class RealmMap {
             highFang.position.set(centerX + fx * 0.75, 12.1, 53);
             highFang.castShadow = true;
             this.mapGroup.add(highFang);
-            this.wallBoxes.push({
-                minX: centerX + fx * 0.75 - 1.2, maxX: centerX + fx * 0.75 + 1.2,
-                minY: 10.0, maxY: 14.2,
-                minZ: 51.8, maxZ: 54.2
-            });
+            this.addRoundCollider(centerX + fx * 0.75, 53, 10.0, 14.2, 0, 1.3);
         });
     }
 
@@ -1084,11 +1198,7 @@ class RealmMap {
             peak.castShadow = true;
             peak.receiveShadow = true;
             this.mapGroup.add(peak);
-            this.wallBoxes.push({
-                minX: px - pr * 0.75, maxX: px + pr * 0.75,
-                minY: 25.0, maxY: 25.0 + ph,
-                minZ: pz - pr * 0.75, maxZ: pz + pr * 0.75
-            });
+            this.addRoundCollider(px, pz, 25.0, 25.0 + ph, pr * 0.94, 0);
         });
 
         // Interior Stalactites hanging from Cave Ceiling & Glowing Cave Crystals on Stone Pedestals
@@ -1126,6 +1236,7 @@ class RealmMap {
     buildMeadowMap() {
         this.scene.background = new THREE.Color(0x1f3842);
         this.scene.fog = new THREE.FogExp2(0x244247, 0.0032);
+        this.addSkyDome(0x1f3842, 0x5f9187, 0x1b3036);
 
         const hemi = new THREE.HemisphereLight(0xe6f7d4, 0x2d4c1e, 0.82);
         hemi.position.set(0, 120, 0);
@@ -1144,6 +1255,7 @@ class RealmMap {
         dirLight.shadow.camera.top = d;
         dirLight.shadow.camera.bottom = -d;
         dirLight.shadow.bias = -0.0005;
+        dirLight.shadow.normalBias = 0.32;
         this.mapGroup.add(dirLight);
 
         const rimLight = new THREE.DirectionalLight(0x74c69d, 0.35);
@@ -1276,9 +1388,10 @@ class RealmMap {
             this.mapGroup.add(cap);
             this.wallBoxes.push({
                 minX: tx - 1.35, maxX: tx + 1.35,
-                minY: 0.0, maxY: th + 2.2,
+                minY: 0.0, maxY: th,
                 minZ: tz - 1.35, maxZ: tz + 1.35
             });
+            this.addRoundCollider(tx, tz, th - 0.2, th + 2.4, tr * 0.95, 0, true);
             this.morphProps.push({ type: 'toadstool', label: 'Toadstool', x: tx, y: 0, z: tz, centerY: 2.5, radius: 2.6, isUpper: false });
         });
 
@@ -1472,6 +1585,7 @@ class RealmMap {
     buildKolossMap() {
         this.scene.background = new THREE.Color(0x110e12);
         this.scene.fog = new THREE.FogExp2(0x19151a, 0.0034);
+        this.addSkyDome(0x110e12, 0x2e1f1c, 0x0c090c);
 
         const hemi = new THREE.HemisphereLight(0xcbd5e1, 0x3b2f26, 0.72);
         hemi.position.set(0, 120, 0);
@@ -1490,6 +1604,7 @@ class RealmMap {
         dirLight.shadow.camera.top = d;
         dirLight.shadow.camera.bottom = -d;
         dirLight.shadow.bias = -0.0005;
+        dirLight.shadow.normalBias = 0.32;
         this.mapGroup.add(dirLight);
 
         const rimLight = new THREE.DirectionalLight(0xd97706, 0.32);
@@ -1639,6 +1754,7 @@ class RealmMap {
             sg.add(s2);
             sg.position.set(sx, sy, sz);
             this.mapGroup.add(sg);
+            this.addRoundCollider(sx, sz, sy, sy + 2.3, 0.55, 0, true);
             this.morphProps.push({ type: 'spike', label: 'Basalt Spike', x: sx, y: sy, z: sz, centerY: sy + 1.1, radius: 1.3, isUpper: false });
         });
     }
@@ -2398,7 +2514,13 @@ class RealmMap {
         for (let i = 0; i < this.wallBoxes.length; i++) {
             const b = this.wallBoxes[i];
             // Must be an overhead structure whose underside (minY) is above the entity's feet
-            if (b.minY < footY + 0.6) continue;
+            if (b.minY < footY + 0.6 || (b.smallOnly && radius > 1)) continue;
+            if (b.round) {
+                const reach = radius + b.round.r0;
+                const rdx = x - b.round.x;
+                const rdz = z - b.round.z;
+                if (rdx * rdx + rdz * rdz >= reach * reach) continue;
+            }
             if (x + radius > b.minX && x - radius < b.maxX && z + radius > b.minZ && z - radius < b.maxZ) {
                 if (b.minY < lowestCeiling) {
                     lowestCeiling = b.minY;
@@ -2425,15 +2547,18 @@ class RealmMap {
 
     // Resolve horizontal cylinder collision against wallBoxes, sloped ramp undersides, and intact boulders
     resolveHorizontalCollisions(pos, radius, footY, headY, isKratorRaging = false, onBoulderHit = null) {
+        const near = { x: 0, z: 0, r: 0 };
         // Run 2 projection passes so brushing into corners (two walls or wall + boulder) slides smoothly without snagging!
         for (let pass = 0; pass < 2; pass++) {
             // 1. Check wall boxes
             for (let i = 0; i < this.wallBoxes.length; i++) {
                 const b = this.wallBoxes[i];
-                if (headY <= b.minY + 0.15 || footY >= b.maxY - 0.15) continue;
+                if (headY <= b.minY + 0.15 || footY >= b.maxY - 0.15 || (b.smallOnly && radius > 1)) continue;
 
-                const closestX = Math.max(b.minX, Math.min(pos.x, b.maxX));
-                const closestZ = Math.max(b.minZ, Math.min(pos.z, b.maxZ));
+                this.closestPointOnSolid(b, pos.x, pos.z, footY, headY, near);
+                const closestX = near.x;
+                const closestZ = near.z;
+                if (b.slope && footY >= this.solidTopAt(b, closestZ) - 0.15) continue;
                 const dx = pos.x - closestX;
                 const dz = pos.z - closestZ;
                 const distSq = dx * dx + dz * dz;
@@ -2450,6 +2575,14 @@ class RealmMap {
                         const overlap = radius - dist;
                         pos.x += (dx / dist) * overlap;
                         pos.z += (dz / dist) * overlap;
+                    } else if (b.round) {
+                        // Center is inside a round solid: push straight out from its middle
+                        const cx = pos.x - b.round.x;
+                        const cz = pos.z - b.round.z;
+                        const cd = Math.sqrt(cx * cx + cz * cz);
+                        const k = (near.r + radius) / Math.max(cd, 0.0001);
+                        pos.x = cd > 0.0001 ? b.round.x + cx * k : b.round.x + near.r + radius;
+                        pos.z = b.round.z + cz * k;
                     } else {
                         // Center is inside the box: push out to the nearest of the 4 box faces
                         const dLeft = pos.x - b.minX;
@@ -2556,6 +2689,11 @@ class RealmMap {
             for (let i = 0; i < this.wallBoxes.length; i++) {
                 const b = this.wallBoxes[i];
                 if (x >= b.minX && x <= b.maxX && y >= b.minY && y <= b.maxY && z >= b.minZ && z <= b.maxZ) {
+                    if (b.slope && y > this.solidTopAt(b, z)) continue;
+                    if (b.round) {
+                        const r = b.round.r0 + (b.round.r1 - b.round.r0) * ((y - b.minY) / (b.maxY - b.minY));
+                        if ((x - b.round.x) * (x - b.round.x) + (z - b.round.z) * (z - b.round.z) > r * r) continue;
+                    }
                     return false;
                 }
             }

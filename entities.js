@@ -36,70 +36,88 @@ const BLING_CATALOG = [
 const CosmeticsFactory = {
     getSharedMats() {
         if (this._mats) return this._mats;
+        const std = (color, o) => new THREE.MeshStandardMaterial(Object.assign({ color, flatShading: true, vertexColors: true }, o));
         this._mats = {
-            gold: new THREE.MeshStandardMaterial({ color: 0xfacc15, emissive: 0x854d0e, emissiveIntensity: 0.28, roughness: 0.25, metalness: 0.72, flatShading: true }),
-            ruby: new THREE.MeshBasicMaterial({ color: 0xef4444 }),
-            sapphire: new THREE.MeshBasicMaterial({ color: 0x38bdf8 }),
-            emerald: new THREE.MeshBasicMaterial({ color: 0x4ade80 }),
-            frameBlack: new THREE.MeshStandardMaterial({ color: 0x111118, roughness: 0.35, metalness: 0.4, flatShading: true }),
-            lensDark: new THREE.MeshStandardMaterial({ color: 0x090d16, emissive: 0x1e293b, emissiveIntensity: 0.25, roughness: 0.1, metalness: 0.88, flatShading: true }),
+            // Without an environment map, high metalness turns gold brown: keep it low and lift it a little instead
+            gold: std(0xfacc15, { emissive: 0xb07a08, emissiveIntensity: 0.3, roughness: 0.3, metalness: 0.38 }),
+            gems: new THREE.MeshBasicMaterial({ color: 0xffffff, vertexColors: true }),
+            frameBlack: std(0x15151d, { roughness: 0.35, metalness: 0.3 }),
+            lensDark: std(0x0b1020, { emissive: 0x1e293b, emissiveIntensity: 0.35, roughness: 0.1, metalness: 0.6 }),
             glintWhite: new THREE.MeshBasicMaterial({ color: 0xffffff }),
-            stemGreen: new THREE.MeshStandardMaterial({ color: 0x22c55e, roughness: 0.75, flatShading: true }),
-            petalPink: new THREE.MeshStandardMaterial({ color: 0xf472b6, emissive: 0xbe185d, emissiveIntensity: 0.22, roughness: 0.55, flatShading: true }),
-            pollenGold: new THREE.MeshStandardMaterial({ color: 0xfde047, emissive: 0xca8a04, emissiveIntensity: 0.3, roughness: 0.5, flatShading: true }),
-            santaRed: new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.78, flatShading: true }),
-            fluffWhite: new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.92, flatShading: true }),
-            stacheBrown: new THREE.MeshStandardMaterial({ color: 0x3b2314, roughness: 0.85, flatShading: true }),
-            bowtieRed: new THREE.MeshStandardMaterial({ color: 0xe11d48, roughness: 0.5, flatShading: true }),
-            haloGlow: new THREE.MeshBasicMaterial({ color: 0xfde047 }),
-            capeRed: new THREE.MeshStandardMaterial({ color: 0xb91c1c, roughness: 0.72, side: THREE.DoubleSide, flatShading: true })
+            stemGreen: std(0x22a04a, { roughness: 0.75 }),
+            petalPink: std(0xf472b6, { emissive: 0xbe185d, emissiveIntensity: 0.22, roughness: 0.55 }),
+            pollenGold: std(0xfde047, { emissive: 0xca8a04, emissiveIntensity: 0.3, roughness: 0.5 }),
+            santaRed: std(0xdc2626, { roughness: 0.78 }),
+            fluffWhite: std(0xf8fafc, { roughness: 0.92 }),
+            stacheBrown: std(0x54321c, { roughness: 0.85 }),
+            bowtieRed: std(0xe11d48, { roughness: 0.5 }),
+            haloGlow: new THREE.MeshBasicMaterial({ color: 0xfde047, vertexColors: true }),
+            capeRed: std(0xc01f1f, { roughness: 0.72, side: THREE.DoubleSide })
         };
         return this._mats;
     },
 
-    buildSantaHat(s = 1.0) {
-        const m = this.getSharedMats();
+    // Shapes are built once at size 1 and shared; s scales the finished accessory
+    _piece(group, key, material, shape, shadow = false) {
+        const mesh = new THREE.Mesh(KVFGeo.once('bling|' + key, shape), material);
+        mesh.castShadow = shadow;
+        group.add(mesh);
+        return mesh;
+    },
+
+    // Also used by the Santa Krator outfit with its own materials
+    buildSantaHat(s = 1.0, cloth = null, fluff = null) {
+        const m = this.getSharedMats(), G = KVFGeo;
         const g = new THREE.Group();
-
-        const brim = new THREE.Mesh(new THREE.CylinderGeometry(0.32 * s, 0.35 * s, 0.11 * s, 10), m.fluffWhite);
-        brim.position.set(0, 0.04 * s, 0);
-        brim.castShadow = true;
-        g.add(brim);
-
-        const cone = new THREE.Mesh(new THREE.ConeGeometry(0.29 * s, 0.50 * s, 9), m.santaRed);
-        cone.position.set(0, 0.30 * s, 0.02 * s);
-        cone.rotation.x = -0.14;
-        cone.castShadow = true;
-        g.add(cone);
-
-        // Floppy drooping tip hanging off back-right so stacked crowns sit cleanly above!
-        const flop = new THREE.Mesh(new THREE.ConeGeometry(0.13 * s, 0.32 * s, 7), m.santaRed);
-        flop.position.set(0.14 * s, 0.48 * s, 0.14 * s);
-        flop.rotation.set(-0.85, 0, -0.78);
-        g.add(flop);
-
-        const pom = new THREE.Mesh(new THREE.DodecahedronGeometry(0.11 * s, 0), m.fluffWhite);
-        pom.position.set(0.25 * s, 0.42 * s, 0.25 * s);
-        g.add(pom);
-
+        g.scale.setScalar(s);
+        // One floppy cone that folds over to the back-right, so stacked crowns still sit cleanly above
+        this._piece(g, 'santaCloth', cloth || m.santaRed, () => G.loft([
+            [0, 0.05, 0, 0.315], [0, 0.17, 0.01, 0.255], [0.01, 0.31, 0.03, 0.185], [0.04, 0.43, 0.06, 0.135],
+            [0.1, 0.505, 0.115, 0.1], [0.175, 0.505, 0.185, 0.072], [0.235, 0.45, 0.24, 0.05]
+        ], 9, { tone: 0.045, flatBase: true }), true);
+        this._piece(g, 'santaFluff', fluff || m.fluffWhite, () => {
+            const parts = [[G.refine(new THREE.CylinderGeometry(0.335, 0.35, 0.115, 10), { bevel: 0.28, tone: 0.03 }), [0, 0.04, 0]]];
+            for (let i = 0; i < 10; i++) {
+                const a = (i + 0.5) / 10 * Math.PI * 2;
+                parts.push([G.refine(new THREE.DodecahedronGeometry(0.07, 0)), [Math.cos(a) * 0.3, 0.04, Math.sin(a) * 0.3], [0, i, 0], [1, 0.8, 1], 0.98]);
+            }
+            parts.push([G.refine(new THREE.IcosahedronGeometry(0.105, 0), { bevel: 0.1 }), [0.262, 0.4, 0.262]]);
+            return G.merge(parts);
+        }, true);
         return g;
     },
 
     buildCrownTower(count, s = 1.0, baseY = 0.6) {
         const clamped = Math.min(40, Math.max(0, parseInt(count, 10) || 0));
         if (clamped <= 0) return { root: null, tiers: [] };
-        const m = this.getSharedMats();
+        const m = this.getSharedMats(), G = KVFGeo;
         const root = new THREE.Group();
         root.position.set(0, baseY, 0);
 
-        const bandGeo = new THREE.CylinderGeometry(0.24 * s, 0.20 * s, 0.15 * s, 8);
-        const spikeGeo = new THREE.ConeGeometry(0.052 * s, 0.13 * s, 4);
-        const gemGeo = new THREE.OctahedronGeometry(0.036 * s, 0);
-        const gemMats = [m.ruby, m.sapphire, m.emerald];
+        const crownShape = () => {
+            const parts = [
+                [G.refine(new THREE.CylinderGeometry(0.232, 0.2, 0.13, 10), { bevel: 0 })],
+                [G.refine(new THREE.CylinderGeometry(0.212, 0.212, 0.035, 10), { bevel: 0.2 }), [0, -0.058, 0], [0, 0, 0], 1, 1.1],
+                [G.refine(new THREE.CylinderGeometry(0.24, 0.236, 0.024, 10), { bevel: 0.2 }), [0, 0.05, 0], [0, 0, 0], 1, 1.1]
+            ];
+            for (let p = 0; p < 5; p++) {
+                const a = (p / 5) * Math.PI * 2, c = Math.cos(a), z = Math.sin(a);
+                parts.push([G.refine(new THREE.ConeGeometry(0.075, 0.15, 4), { bevel: 0.05 }), [c * 0.205, 0.12, z * 0.205], [0, -a + Math.PI / 4, 0], [1, 1, 1]]);
+                parts.push([G.refine(new THREE.DodecahedronGeometry(0.026, 0)), [c * 0.205, 0.2, z * 0.205], [0, 0, 0], 1, 1.12]);
+            }
+            return G.merge(parts);
+        };
+        const gemShape = (i) => () => {
+            const colors = ['#ef4444', '#38bdf8', '#4ade80'], parts = [];
+            for (let j = 0; j < 5; j++) {
+                const a = ((j + 0.5) / 5) * Math.PI * 2;
+                parts.push([G.refine(new THREE.OctahedronGeometry(0.038, 0), { tone: 0.12 }), [Math.cos(a) * 0.222, 0, Math.sin(a) * 0.222], [0, -a, 0], [0.7, 1, 1], colors[(i + j) % 3]]);
+            }
+            return G.merge(parts);
+        };
 
         const tiers = [];
         let parent = root;
-
         for (let i = 0; i < clamped; i++) {
             const tier = new THREE.Group();
             const isFirst = (i === 0);
@@ -111,23 +129,8 @@ const CosmeticsFactory = {
             tier.position.set(offX, isFirst ? 0.075 * s : 0.205 * s, offZ);
             tier.rotation.set(baseRx, i * 0.92, baseRz);
 
-            const band = new THREE.Mesh(bandGeo, m.gold);
-            band.castShadow = i < 12;
-            tier.add(band);
-
-            for (let p = 0; p < 5; p++) {
-                const ang = (p / 5) * Math.PI * 2;
-                const sp = new THREE.Mesh(spikeGeo, m.gold);
-                sp.position.set(Math.cos(ang) * 0.195 * s, 0.125 * s, Math.sin(ang) * 0.195 * s);
-                tier.add(sp);
-            }
-
-            for (let j = 0; j < 3; j++) {
-                const ang = (j / 3) * Math.PI * 2 + 0.3;
-                const gem = new THREE.Mesh(gemGeo, gemMats[(i + j) % gemMats.length]);
-                gem.position.set(Math.cos(ang) * 0.22 * s, 0.0, Math.sin(ang) * 0.22 * s);
-                tier.add(gem);
-            }
+            this._piece(tier, 'crown', m.gold, crownShape, i < 12).scale.setScalar(s);
+            this._piece(tier, 'crownGems' + (i % 3), m.gems, gemShape(i % 3)).scale.setScalar(s);
 
             parent.add(tier);
             tiers.push({ node: tier, baseRx, baseRz, idx: i });
@@ -138,132 +141,144 @@ const CosmeticsFactory = {
     },
 
     buildSunglasses(s = 1.0) {
-        const m = this.getSharedMats();
+        const m = this.getSharedMats(), G = KVFGeo;
+        const box = (w, h, d, bevel) => G.refine(new THREE.BoxGeometry(w, h, d), { bevel });
         const g = new THREE.Group();
-
-        const bridge = new THREE.Mesh(new THREE.BoxGeometry(0.08 * s, 0.026 * s, 0.026 * s), m.frameBlack);
-        bridge.position.set(0, 0.01 * s, -0.01 * s);
-        g.add(bridge);
-
-        [-1, 1].forEach(side => {
-            const frame = new THREE.Mesh(new THREE.BoxGeometry(0.115 * s, 0.078 * s, 0.03 * s), m.frameBlack);
-            frame.position.set(side * 0.092 * s, 0, 0);
-            g.add(frame);
-
-            const lens = new THREE.Mesh(new THREE.BoxGeometry(0.095 * s, 0.058 * s, 0.034 * s), m.lensDark);
-            lens.position.set(side * 0.092 * s, 0, -0.002 * s);
-            g.add(lens);
-
-            const glint = new THREE.Mesh(new THREE.BoxGeometry(0.022 * s, 0.044 * s, 0.038 * s), m.glintWhite);
-            glint.position.set(side * 0.092 * s - 0.02 * s, 0.004 * s, -0.003 * s);
-            glint.rotation.z = -0.45;
-            g.add(glint);
-
-            const arm = new THREE.Mesh(new THREE.BoxGeometry(0.022 * s, 0.022 * s, 0.22 * s), m.frameBlack);
-            arm.position.set(side * 0.145 * s, 0.015 * s, 0.105 * s);
-            g.add(arm);
+        g.scale.setScalar(s);
+        this._piece(g, 'shadesFrame', m.frameBlack, () => {
+            const parts = [[box(0.29, 0.022, 0.032, 0.25), [0, 0.034, 0]], [box(0.06, 0.022, 0.026, 0.25), [0, 0.006, 0]]];
+            [-1, 1].forEach(side => {
+                parts.push([box(0.122, 0.082, 0.028, 0.62), [side * 0.092, 0, 0], [0, 0, side * 0.07]]);
+                parts.push([box(0.02, 0.024, 0.22, 0.25), [side * 0.148, 0.02, 0.1]]);
+                parts.push([box(0.02, 0.05, 0.03, 0.3), [side * 0.148, 0.0, 0.2], [0.35, 0, 0]]);
+            });
+            return G.merge(parts);
         });
-
+        this._piece(g, 'shadesLens', m.lensDark, () => G.merge([-1, 1].map(side =>
+            [box(0.096, 0.058, 0.034, 0.5), [side * 0.092, -0.003, -0.001], [0, 0, side * 0.07]])));
+        this._piece(g, 'shadesGlint', m.glintWhite, () => G.merge([].concat(...[-1, 1].map(side => [
+            [box(0.014, 0.04, 0.036, 0), [side * 0.092 - 0.022, 0.002, -0.002], [0, 0, -0.5]],
+            [box(0.007, 0.03, 0.036, 0), [side * 0.092 - 0.004, 0.0, -0.002], [0, 0, -0.5]]
+        ]))));
         return g;
     },
 
     buildHandFlower(s = 1.0) {
-        const m = this.getSharedMats();
+        const m = this.getSharedMats(), G = KVFGeo;
         const g = new THREE.Group();
-
-        const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.016 * s, 0.018 * s, 0.38 * s, 5), m.stemGreen);
-        stem.position.set(0, 0.16 * s, 0);
-        g.add(stem);
-
-        [-1, 1].forEach(side => {
-            const leaf = new THREE.Mesh(new THREE.BoxGeometry(0.09 * s, 0.022 * s, 0.045 * s), m.stemGreen);
-            leaf.position.set(side * 0.045 * s, 0.14 * s + side * 0.03 * s, 0);
-            leaf.rotation.z = side * 0.55;
-            g.add(leaf);
+        g.scale.setScalar(s);
+        this._piece(g, 'flowerStem', m.stemGreen, () => {
+            const parts = [
+                [G.loft([[0, -0.05, 0, 0.014], [0.008, 0.1, 0, 0.017], [0.004, 0.24, 0.004, 0.015], [0, 0.35, 0, 0.02]], 6)],
+                [G.refine(new THREE.ConeGeometry(0.05, 0.05, 6), { bevel: 0 }), [0, 0.345, 0], [Math.PI, 0, 0], 1, 0.9]
+            ];
+            [-1, 1].forEach(side => parts.push([
+                G.loft([[0, 0, 0, 0.006], [0, 0.045, 0, 0.032], [0, 0.09, 0, 0.026], [0, 0.135, 0, 0]], 6, { flatten: 0.28 }),
+                [0.004, 0.13 + side * 0.03, 0], [0, 0, side * -0.95], 1, side > 0 ? 1.12 : 0.95
+            ]));
+            return G.merge(parts);
         });
-
         const blossom = new THREE.Group();
-        blossom.position.set(0, 0.36 * s, 0);
+        blossom.position.set(0, 0.36, 0);
         blossom.rotation.x = -0.35;
         g.add(blossom);
-
-        const center = new THREE.Mesh(new THREE.DodecahedronGeometry(0.055 * s, 0), m.pollenGold);
-        blossom.add(center);
-
-        const petalGeo = new THREE.DodecahedronGeometry(0.052 * s, 0);
-        for (let i = 0; i < 6; i++) {
-            const ang = (i / 6) * Math.PI * 2;
-            const petal = new THREE.Mesh(petalGeo, m.petalPink);
-            petal.scale.set(1.15, 0.5, 0.85);
-            petal.position.set(Math.cos(ang) * 0.088 * s, 0, Math.sin(ang) * 0.088 * s);
-            blossom.add(petal);
-        }
-
+        this._piece(blossom, 'flowerPetals', m.petalPink, () => {
+            const petal = G.loft([[0, 0.02, 0, 0.018], [0, 0.07, 0, 0.056], [0, 0.115, 0, 0.052], [0, 0.145, 0, 0.018]], 6, { flatten: 0.26, tone: 0.05 });
+            const parts = [];
+            for (let i = 0; i < 6; i++) {
+                parts.push([petal, [0, 0, 0], [0, i / 6 * Math.PI * 2, -1.38, 'YXZ'], 1, i % 2 ? 1 : 0.93]);
+                parts.push([petal, [0, 0.014, 0], [0, (i + 0.5) / 6 * Math.PI * 2, -1.05, 'YXZ'], 0.62, 1.14]);
+            }
+            return G.merge(parts);
+        });
+        this._piece(blossom, 'flowerHeart', m.pollenGold, () => G.merge([[G.refine(new THREE.IcosahedronGeometry(0.045, 0), { tone: 0.08 }), [0, 0.024, 0], [0, 0, 0], [1, 0.7, 1]]]));
         return g;
     },
 
     buildMustache(s = 1.0) {
-        const m = this.getSharedMats();
+        const m = this.getSharedMats(), G = KVFGeo;
         const g = new THREE.Group();
-
-        [-1, 1].forEach(side => {
-            const inner = new THREE.Mesh(new THREE.BoxGeometry(0.11 * s, 0.045 * s, 0.04 * s), m.stacheBrown);
-            inner.position.set(side * 0.055 * s, 0, 0);
-            inner.rotation.z = -side * 0.18;
-            g.add(inner);
-
-            const curl = new THREE.Mesh(new THREE.ConeGeometry(0.032 * s, 0.09 * s, 5), m.stacheBrown);
-            curl.position.set(side * 0.125 * s, 0.015 * s, 0);
-            curl.rotation.z = -side * 1.15;
-            g.add(curl);
-        });
-
+        g.scale.setScalar(s);
+        // Full in the middle, sweeping up into waxed points
+        this._piece(g, 'stache', m.stacheBrown, () => G.merge([-1, 1].map(side => [
+            G.loft([[0, 0.004, 0, 0.018], [0.04, 0.002, 0, 0.036], [0.085, -0.012, 0, 0.031], [0.125, -0.008, 0, 0.022], [0.155, 0.018, 0, 0.014], [0.165, 0.052, 0, 0]], 6, { flatten: 0.72, tone: 0.09 }),
+            [0, 0, 0], [0, 0, 0], [side, 1, 1]
+        ])));
         return g;
     },
 
     buildBowtie(s = 1.0) {
-        const m = this.getSharedMats();
+        const m = this.getSharedMats(), G = KVFGeo;
         const g = new THREE.Group();
-
-        const knot = new THREE.Mesh(new THREE.BoxGeometry(0.05 * s, 0.05 * s, 0.045 * s), m.gold);
-        g.add(knot);
-
-        [-1, 1].forEach(side => {
-            const wing = new THREE.Mesh(new THREE.ConeGeometry(0.068 * s, 0.12 * s, 4), m.bowtieRed);
-            wing.position.set(side * 0.075 * s, 0, 0);
-            wing.rotation.z = side * Math.PI * 0.5;
-            wing.scale.set(1.0, 1.0, 0.42);
-            g.add(wing);
-        });
-
+        g.scale.setScalar(s);
+        this._piece(g, 'bowKnot', m.gold, () => G.merge([[G.refine(new THREE.BoxGeometry(0.052, 0.058, 0.05), { bevel: 0.25 })]]));
+        this._piece(g, 'bowWings', m.bowtieRed, () => G.merge([].concat(...[-1, 1].map(side => [
+            [G.loft([[0.01, 0, 0, 0.024], [0.05, 0, 0, 0.046], [0.105, 0, 0, 0.07], [0.135, 0, 0, 0.066]], 8, { flatten: 0.42, tone: 0.07 }), [0, 0, 0], [0, 0, 0], [side, 1, 1]],
+            [G.refine(new THREE.BoxGeometry(0.07, 0.012, 0.012), { bevel: 0.2 }), [side * 0.062, 0.004, -0.024], [0, 0, side * 0.12], 1, 0.7]
+        ]))));
         return g;
     },
 
     buildHalo(s = 1.0) {
-        const m = this.getSharedMats();
-        const mesh = new THREE.Mesh(new THREE.TorusGeometry(0.24 * s, 0.03 * s, 6, 18), m.haloGlow);
+        const m = this.getSharedMats(), G = KVFGeo;
+        const mesh = new THREE.Mesh(G.once('bling|halo', () => G.merge([
+            [G.refine(new THREE.TorusGeometry(0.24, 0.026, 6, 24), { bevel: 0, tone: 0.06 })],
+            [G.refine(new THREE.TorusGeometry(0.24, 0.031, 4, 24), { bevel: 0, tone: 0.03 }), [0, 0, 0], [0, 0, 0], [1, 1, 0.42], '#fff6c2']
+        ])), m.haloGlow);
+        mesh.scale.setScalar(s);
         mesh.rotation.x = Math.PI * 0.5;
         return mesh;
     },
 
     buildCape(s = 1.0) {
-        const m = this.getSharedMats();
+        const m = this.getSharedMats(), G = KVFGeo;
         const pivot = new THREE.Group();
-
-        const clasp = new THREE.Mesh(new THREE.BoxGeometry(0.36 * s, 0.06 * s, 0.06 * s), m.gold);
-        clasp.position.set(0, 0, 0);
-        pivot.add(clasp);
-
-        const cloth = new THREE.Mesh(new THREE.BoxGeometry(0.46 * s, 0.56 * s, 0.03 * s), m.capeRed);
-        cloth.position.set(0, -0.28 * s, 0.03 * s);
-        cloth.castShadow = true;
-        pivot.add(cloth);
-
-        const trim = new THREE.Mesh(new THREE.BoxGeometry(0.48 * s, 0.05 * s, 0.035 * s), m.gold);
-        trim.position.set(0, -0.55 * s, 0.03 * s);
-        pivot.add(trim);
-
+        pivot.scale.setScalar(s);
+        const shape = { cols: 8, rows: 8, flare: 0.3, fold: 0.07, belly: 0.05 };
+        this._piece(pivot, 'cape', m.capeRed, () => G.cloth(0.44, 0.57, shape), true);
+        this._piece(pivot, 'capeGold', m.gold, () => {
+            const parts = [
+                [G.cloth(0.445, 0.575, Object.assign({}, shape, { from: 7, lift: 0.006 }))],
+                [G.cloth(0.445, 0.575, Object.assign({}, shape, { from: 7, lift: -0.006 })), [0, 0, 0], [0, 0, 0], 1, 0.8],
+                [G.refine(new THREE.BoxGeometry(0.42, 0.05, 0.045), { bevel: 0.3 }), [0, 0.0, 0]]
+            ];
+            [-1, 1].forEach(x => parts.push([G.refine(new THREE.OctahedronGeometry(0.046, 0), { bevel: 0.15 }), [x * 0.2, 0.004, 0.006], [0, 0, 0], [1, 1, 0.8], 1.1]));
+            return G.merge(parts);
+        });
         return pivot;
+    },
+
+    // Lets a crown slide down until it rests on the headwear instead of hovering above it
+    crownSeat(head, skip, s, hint) {
+        if (!s) return hint; // open-topped headwear: keep the outfit's own height
+        const top = KVFGeo.surface(head, [head], 1, skip, 'y'), ring = [];
+        for (let i = 0; i < 16; i++) {
+            const a = i / 16 * Math.PI * 2;
+            ring.push([Math.cos(a) * 0.19 * s, Math.sin(a) * 0.19 * s]);
+        }
+        const rest = KVFGeo.reach(top, ring, 1, hint) - 0.02 * s;
+        return Math.min(hint, Math.max(rest, hint - 0.35 * s));
+    },
+
+    // Cloth yoke joining a cape's rod to the shoulders so it never hangs in mid-air
+    capeYoke(capeZ, bodyZ, s) {
+        const gap = capeZ - bodyZ + 0.04 * s;
+        const yoke = new THREE.Mesh(KVFGeo.refine(new THREE.BoxGeometry(0.4, 0.04, 1), { bevel: 0 }), this.getSharedMats().capeRed);
+        yoke.scale.set(s, s, gap);
+        yoke.position.z = capeZ - gap / 2;
+        return yoke;
+    },
+
+    // How far back a cape must hang so the resting cloth clears whatever is on the wearer's back
+    capeSeat(probe, y, s, hint) {
+        let z = null;
+        for (let d = 0; d <= 0.5; d += 0.08) {
+            [-0.2, -0.1, 0.001, 0.1, 0.2].forEach(x => {
+                const b = probe(x * s, y - d * s);
+                if (b !== null) z = Math.max(z === null ? -99 : z, b - d * s * 0.15);
+            });
+        }
+        return z === null ? hint : Math.min(z + 0.03 * s, hint + 0.1 * s);
     },
 
     // Authentic map-matched 3D prop meshes for Morphling's Prop Hunt ability!
@@ -426,6 +441,52 @@ const CosmeticsFactory = {
     }
 };
 
+/* ============================================================================
+   BODY SHAPES - built once and shared by every giant / gnome on the map.
+   Each one stays inside the size of the plain block it is based on, so outfits,
+   animations and hit detection all line up exactly as before.
+   ============================================================================ */
+const BodyShapes = {
+    stone(w, h, d, seed, extra = {}) {
+        return KVFGeo.refine(new THREE.BoxGeometry(w, h, d), Object.assign({ bevel: 0.13, jag: 0.09, tone: 0.055, edge: 0.13, seed }, extra));
+    },
+    rock(r, seed, extra = {}) {
+        return KVFGeo.refine(new THREE.DodecahedronGeometry(r, 0), Object.assign({ bevel: 0.075, jag: 0.05, tone: 0.055, edge: 0.13, seed }, extra));
+    },
+    slab(rt, rb, h, seg, seed) {
+        return KVFGeo.refine(new THREE.CylinderGeometry(rt, rb, h, seg), { bevel: 0.14, jag: 0.04, tone: 0.055, edge: 0.12, seed });
+    },
+
+    // Curled fist: palm boulder, four finger blocks and a thumb. s = 1 fits the 1.05 radius fist.
+    fist(side, s = 1) {
+        return KVFGeo.once(`fist|${side}|${s}`, () => {
+            const parts = [[this.rock(0.98 * s, 5)]];
+            for (let i = 0; i < 4; i++) {
+                const x = (i - 1.5) * 0.36 * s;
+                parts.push([this.stone(0.34 * s, 0.62 * s, 0.5 * s, 20 + i), [x, -0.42 * s + Math.abs(i - 1.4) * 0.05 * s, -0.62 * s], [0.42, 0, 0], 1, 1.05]);
+            }
+            parts.push([this.stone(0.34 * s, 0.66 * s, 0.42 * s, 31), [-side * 0.66 * s, 0.02 * s, -0.56 * s], [0.3, 0, side * 0.5], 1, 1.02]);
+            return KVFGeo.merge(parts);
+        });
+    },
+
+    // Glowing wrist band: a thin ring with carved rune ticks (half = half width of the wrist)
+    runeBand(half, h) {
+        return KVFGeo.once(`band|${half}|${h}`, () => {
+            const parts = [[KVFGeo.refine(new THREE.BoxGeometry(half * 1.97, h * 0.42, half * 1.97), { bevel: 0.2 })]];
+            const tick = KVFGeo.refine(new THREE.BoxGeometry(h * 0.42, h, 0.06), { bevel: 0.2 });
+            for (let f = 0; f < 4; f++) {
+                const a = f * Math.PI / 2;
+                [-0.62, -0.2, 0.2, 0.62].forEach((u, i) => {
+                    const x = u * half, z = half - 0.03, y = (i % 2 ? 0.14 : -0.14) * h;
+                    parts.push([tick, [Math.cos(a) * x + Math.sin(a) * z, y, -Math.sin(a) * x + Math.cos(a) * z], [0, a, 0], [1, 0.86, 1]]);
+                });
+            }
+            return KVFGeo.merge(parts);
+        });
+    }
+};
+
 class KratorEntity {
     constructor(scene, id = 'krator', name = 'Krator', isAI = false, isKoloss = false, hatColor = '#ef4444') {
         this.scene = scene;
@@ -496,6 +557,7 @@ class KratorEntity {
         this.haloMesh = null;
         this.capePivot = null;
         if (window.KVFCosmetics) window.KVFCosmetics.clearSkin(this);
+        this.parts.spikes.forEach(sp => { sp.visible = true; });
     }
 
     applyCosmetics(blingList = [], crownCount = 0) {
@@ -509,8 +571,16 @@ class KratorEntity {
         this.skinId = parsed.skin;
         this.activeBling = parsed.bling;
         const info = C ? (C.applySkin(this, 'krator', parsed.skin) || {}) : {};
+        this.classicTrim.forEach(m => { m.visible = !parsed.skin || parsed.skin === 'default'; });
         const faceDZ = info.faceDZ || 0;
         const faceDY = info.faceDY || 0;
+
+        // Measure the dressed body so accessories rest on it, whatever outfit is worn
+        const jaw = this.jawGroup.rotation.x;
+        this.jawGroup.rotation.x = 0;
+        const face = () => KVFGeo.surface(this.headGroup, [this.headGroup], -1, this.cosmeticNodes);
+        const trunk = (dir) => KVFGeo.surface(this.torsoGroup, [this.torsoGroup], dir,
+            this.cosmeticNodes.concat(this.headGroup, this.leftShoulder, this.rightShoulder, ...this.parts.spikes));
 
         const has = (id) => this.activeBling.includes(id);
         const hasSanta = has('santaHat');
@@ -530,7 +600,7 @@ class KratorEntity {
             // Crowns sit precariously ON TOP of the Santa Hat (if worn), skin headwear, or cranium!
             const baseY = hasSanta
                 ? (info.santaY !== undefined ? info.santaY + 1.8 : 2.65)
-                : (info.crownY !== undefined ? info.crownY : 1.08);
+                : CosmeticsFactory.crownSeat(this.headGroup, this.cosmeticNodes, info.crownFixed ? 0 : 3.6, info.crownY !== undefined ? info.crownY : 1.08);
             const { root, tiers } = CosmeticsFactory.buildCrownTower(this.crownCount, 3.6, baseY);
             if (root) {
                 this.headGroup.add(root);
@@ -541,29 +611,33 @@ class KratorEntity {
 
         if (has('sunglasses')) {
             const shades = CosmeticsFactory.buildSunglasses(4.8);
-            shades.position.set(0, 0.08 + faceDY, -1.06 + faceDZ);
+            const y = 0.08 + faceDY;
+            shades.position.set(0, y, KVFGeo.reach(face(), [-1, 1].flatMap(x => [[x * 0.25, y], [x * 0.62, y], [x * 0.44, y + 0.15]]), -1, -1.06 + faceDZ) - 0.08);
             this.headGroup.add(shades);
             this.cosmeticNodes.push(shades);
         }
 
         if (has('flower') && this.rightElbow) {
             const flower = CosmeticsFactory.buildHandFlower(4.2);
-            flower.position.set(0.1, -2.35, -0.78);
-            flower.rotation.set(0.32, 0.2, -0.15);
+            // Gripped in the fist, leaning away from the forearm
+            flower.position.set(0.05, -2.62, -0.92);
+            flower.rotation.set(-0.5, 0.2, 0.1);
             this.rightElbow.add(flower);
             this.cosmeticNodes.push(flower);
         }
 
         if (has('mustache')) {
             const stache = CosmeticsFactory.buildMustache(4.8);
-            stache.position.set(0, -0.22 + faceDY, -1.04 + faceDZ);
+            const y = -0.22 + faceDY;
+            stache.position.set(0, y, KVFGeo.reach(face(), [-1, 1].flatMap(x => [[x * 0.12, y], [x * 0.4, y], [x * 0.6, y]]), -1, -1.04 + faceDZ) - 0.03);
             this.headGroup.add(stache);
             this.cosmeticNodes.push(stache);
         }
 
         if (has('bowtie')) {
             const bow = CosmeticsFactory.buildBowtie(4.8);
-            bow.position.set(0, 3.05, -1.42 + (info.chestDZ || 0));
+            const y = 2.86;
+            bow.position.set(0, y, KVFGeo.reach(trunk(-1), [-1, 1].flatMap(x => [[x * 0.02, y], [x * 0.3, y], [x * 0.58, y]]), -1, -1.42 + (info.chestDZ || 0)) - 0.06);
             this.torsoGroup.add(bow);
             this.cosmeticNodes.push(bow);
         }
@@ -581,12 +655,17 @@ class KratorEntity {
 
         if (has('cape')) {
             const cape = CosmeticsFactory.buildCape(5.4);
-            cape.position.set(0, 3.25, 1.72 + (info.backDZ || 0));
-            cape.rotation.x = 0.28;
-            this.torsoGroup.add(cape);
-            this.cosmeticNodes.push(cape);
+            // The back spikes tuck away under the cloth instead of stabbing through it
+            this.parts.spikes.forEach(sp => { sp.visible = false; });
+            cape.position.set(0, 3.3, CosmeticsFactory.capeSeat(trunk(1), 3.3, 5.4, 1.72 + (info.backDZ || 0)));
+            cape.rotation.x = -0.28;
+            const yoke = CosmeticsFactory.capeYoke(cape.position.z, KVFGeo.reach(trunk(1), [[-0.15 * 5.4, 3.3], [0.15 * 5.4, 3.3]], 1, 0), 5.4);
+            yoke.position.y = 3.3;
+            this.torsoGroup.add(cape, yoke);
+            this.cosmeticNodes.push(cape, yoke);
             this.capePivot = cape;
         }
+        this.jawGroup.rotation.x = jaw;
     }
 
     setHatColor(color) {
@@ -619,7 +698,8 @@ class KratorEntity {
         }
 
         if (this.capePivot) {
-            const targetAngle = 0.20 + speedFactor * 0.72 + Math.sin(t * (4.0 + speedFactor * 7.0)) * (0.05 + speedFactor * 0.14);
+            // Negative = away from the back (it used to swing forwards, through the body)
+            const targetAngle = -(0.20 + speedFactor * 0.72 * (1 - this.rageBlend * 0.5) + Math.sin(t * (4.0 + speedFactor * 7.0)) * (0.05 + speedFactor * 0.14));
             this.capePivot.rotation.x += (targetAngle - this.capePivot.rotation.x) * Math.min(1, dt * 9);
         }
 
@@ -656,9 +736,9 @@ class KratorEntity {
         const midCol = this.isKoloss ? 0x646058 : 0x565261;
         const lightCol = this.isKoloss ? 0x827d73 : 0x716c7d;
 
-        const stoneDark = new THREE.MeshStandardMaterial({ color: darkCol, roughness: 0.92, metalness: 0.1, flatShading: true });
-        const stoneMid = new THREE.MeshStandardMaterial({ color: midCol, roughness: 0.86, metalness: 0.08, flatShading: true });
-        const stoneLight = new THREE.MeshStandardMaterial({ color: lightCol, roughness: 0.82, metalness: 0.08, flatShading: true });
+        const stoneDark = new THREE.MeshStandardMaterial({ color: darkCol, roughness: 0.92, metalness: 0.1, flatShading: true, vertexColors: true });
+        const stoneMid = new THREE.MeshStandardMaterial({ color: midCol, roughness: 0.86, metalness: 0.08, flatShading: true, vertexColors: true });
+        const stoneLight = new THREE.MeshStandardMaterial({ color: lightCol, roughness: 0.82, metalness: 0.08, flatShading: true, vertexColors: true });
 
         // Dynamic glowing rune/magma material (changes color with Calm -> Grumble -> Rage)
         this.glowMat = new THREE.MeshStandardMaterial({
@@ -681,7 +761,12 @@ class KratorEntity {
             thighs: [], calves: []
         };
 
-        const pelvisMesh = new THREE.Mesh(new THREE.BoxGeometry(2.5, 1.2, 1.7), stoneDark);
+        const B = BodyShapes, G = KVFGeo;
+
+        const pelvisMesh = new THREE.Mesh(G.once('k-pelvis', () => G.merge([
+            [B.stone(2.5, 0.92, 1.56, 1), [0, 0.14, 0]],
+            [B.stone(1.15, 1.2, 1.7, 2), [0, 0, 0], [0, 0, 0], 1, 1.06]
+        ])), stoneDark);
         pelvisMesh.castShadow = true;
         this.pelvisGroup.add(pelvisMesh);
         this.parts.pelvis = pelvisMesh;
@@ -692,14 +777,18 @@ class KratorEntity {
         this.pelvisGroup.add(this.torsoGroup);
 
         // Lower abdomen + glowing core crack
-        const bellyMesh = new THREE.Mesh(new THREE.CylinderGeometry(1.75, 1.35, 1.5, 7), stoneMid);
+        const bellyMesh = new THREE.Mesh(G.once('k-belly', () => G.merge([
+            [B.slab(1.75, 1.62, 0.56, 7, 1), [0, 0.47, 0]],
+            [B.slab(1.62, 1.5, 0.52, 7, 2), [0, 0, 0], [0, 0.12, 0], 1, 0.95],
+            [B.slab(1.5, 1.35, 0.54, 7, 3), [0, -0.48, 0]]
+        ])), stoneMid);
         bellyMesh.position.set(0, 0.75, 0);
         bellyMesh.castShadow = true;
         this.torsoGroup.add(bellyMesh);
         this.parts.belly = bellyMesh;
 
         // Massive Upper Chest
-        const chestMesh = new THREE.Mesh(new THREE.DodecahedronGeometry(2.25, 0), stoneDark);
+        const chestMesh = new THREE.Mesh(B.rock(2.25, 8, { bevel: 0.055, jag: 0.025 }), stoneDark);
         chestMesh.scale.set(1.3, 1.05, 0.9);
         chestMesh.position.set(0, 2.2, 0);
         chestMesh.castShadow = true;
@@ -707,14 +796,17 @@ class KratorEntity {
         this.parts.chest = chestMesh;
 
         // Glowing Rune Core on Chest & Back Spikes
-        const coreCrack = new THREE.Mesh(new THREE.OctahedronGeometry(1.1, 0), this.glowMat);
+        const coreCrack = new THREE.Mesh(G.refine(new THREE.OctahedronGeometry(1.1, 0)), this.glowMat);
         coreCrack.scale.set(1.1, 1.35, 0.95);
         coreCrack.position.set(0, 2.0, -0.35);
         this.torsoGroup.add(coreCrack);
         this.parts.core = coreCrack;
 
         for (let i = 0; i < 3; i++) {
-            const spike = new THREE.Mesh(new THREE.ConeGeometry(0.55, 1.6, 5), stoneLight);
+            const spike = new THREE.Mesh(G.once('k-spike', () => G.merge([
+                [G.refine(new THREE.ConeGeometry(0.52, 1.6, 5), { bevel: 0.035, tone: 0.06, edge: 0.14 })],
+                [B.slab(0.4, 0.55, 0.42, 5, 4), [0, -0.59, 0], [0, 0.5, 0], 1, 0.88]
+            ])), stoneLight);
             spike.position.set(0, 1.2 + i * 0.9, 1.55);
             spike.rotation.x = 1.15;
             this.torsoGroup.add(spike);
@@ -726,14 +818,17 @@ class KratorEntity {
         this.headGroup.position.set(0, 3.85, -0.3);
         this.torsoGroup.add(this.headGroup);
 
-        const cranium = new THREE.Mesh(new THREE.DodecahedronGeometry(1.15, 0), stoneMid);
+        const cranium = new THREE.Mesh(B.rock(1.15, 12), stoneMid);
         cranium.scale.set(1.05, 1.0, 1.1);
         cranium.castShadow = true;
         this.headGroup.add(cranium);
         this.parts.cranium = cranium;
 
         // Heavy Angry Stone Brow
-        const brow = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.45, 1.1), stoneDark);
+        const brow = new THREE.Mesh(G.once('k-brow', () => G.merge([
+            [B.stone(1.0, 0.4, 1.1, 14), [-0.46, 0.02, 0], [0, 0, -0.1]],
+            [B.stone(1.0, 0.4, 1.1, 15), [0.46, 0.02, 0], [0, 0, 0.1]]
+        ])), stoneDark);
         brow.position.set(0, 0.35, -0.65);
         brow.rotation.x = 0.2;
         this.headGroup.add(brow);
@@ -742,12 +837,12 @@ class KratorEntity {
         // Glowing Eyes & Drooping Stone Eyelids
         this.eyelids = [];
         [-0.45, 0.45].forEach(ex => {
-            const eye = new THREE.Mesh(new THREE.OctahedronGeometry(0.24, 0), this.glowMat);
+            const eye = new THREE.Mesh(G.refine(new THREE.OctahedronGeometry(0.24, 0)), this.glowMat);
             eye.position.set(ex, 0.08, -0.98);
             this.headGroup.add(eye);
             this.parts.eyes.push(eye);
 
-            const lid = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.36, 0.26), stoneDark);
+            const lid = new THREE.Mesh(B.stone(0.46, 0.36, 0.26, 16, { jag: 0 }), stoneDark);
             lid.position.set(ex, 0.28, -1.03);
             lid.scale.set(1, 0.15, 1);
             this.headGroup.add(lid);
@@ -759,7 +854,10 @@ class KratorEntity {
         this.jawGroup.position.set(0, -0.35, -0.2);
         this.headGroup.add(this.jawGroup);
 
-        const jawMesh = new THREE.Mesh(new THREE.BoxGeometry(1.45, 0.55, 1.25), stoneLight);
+        const jawMesh = new THREE.Mesh(G.once('k-jaw', () => G.merge([
+            [B.stone(1.45, 0.42, 1.2, 17), [0, 0.06, 0.02]],
+            [B.stone(0.92, 0.5, 1.02, 18), [0, -0.02, -0.11], [0, 0, 0], 1, 0.94]
+        ])), stoneLight);
         jawMesh.position.set(0, -0.2, -0.45);
         this.jawGroup.add(jawMesh);
         this.parts.jaw = jawMesh;
@@ -774,13 +872,16 @@ class KratorEntity {
         this.torsoGroup.add(this.rightShoulder);
 
         const buildArm = (shoulderGroup, side) => {
-            const pauldron = new THREE.Mesh(new THREE.DodecahedronGeometry(1.1, 0), stoneLight);
+            const pauldron = new THREE.Mesh(B.rock(1.1, side < 0 ? 21 : 22, { jag: 0.06 }), stoneLight);
             pauldron.position.set(side * 0.2, 0.2, 0);
             pauldron.castShadow = true;
             shoulderGroup.add(pauldron);
             this.parts.pauldrons.push(pauldron);
 
-            const upperArm = new THREE.Mesh(new THREE.BoxGeometry(1.05, 2.1, 1.05), stoneMid);
+            const upperArm = new THREE.Mesh(G.once('k-upper' + side, () => G.merge([
+                [B.stone(1.05, 1.35, 1.05, 24), [0, 0.37, 0]],
+                [B.stone(0.92, 1.05, 0.92, 25), [0, -0.52, 0], [0, 0, 0], 1, 0.93]
+            ])), stoneMid);
             upperArm.position.set(side * 0.15, -1.1, 0);
             upperArm.castShadow = true;
             shoulderGroup.add(upperArm);
@@ -791,20 +892,24 @@ class KratorEntity {
             shoulderGroup.add(elbowGroup);
 
             // Massive Stone Forearm & Gorilla Knuckle Fist
-            const forearm = new THREE.Mesh(new THREE.BoxGeometry(1.35, 2.3, 1.35), stoneDark);
+            const forearm = new THREE.Mesh(G.once('k-fore' + side, () => G.merge([
+                [B.stone(1.16, 1.2, 1.16, 26), [0, 0.55, 0], [0, 0, 0], 1, 0.95],
+                [B.stone(1.35, 1.5, 1.35, 27), [0, -0.4, 0]],
+                [B.stone(0.5, 1.3, 0.9, 28), [side * 0.42, 0.3, 0.02], [0, 0, 0], 1, 1.08]
+            ])), stoneDark);
             forearm.position.set(0, -1.1, 0);
             forearm.castShadow = true;
             elbowGroup.add(forearm);
             this.parts.forearms.push(forearm);
 
-            const fist = new THREE.Mesh(new THREE.DodecahedronGeometry(1.05, 0), stoneLight);
+            const fist = new THREE.Mesh(B.fist(side), stoneLight);
             fist.position.set(0, -2.3, -0.15);
             fist.castShadow = true;
             elbowGroup.add(fist);
             this.parts.fists.push(fist);
 
             // Glowing rune band on wrist
-            const band = new THREE.Mesh(new THREE.BoxGeometry(1.42, 0.25, 1.42), this.glowMat);
+            const band = new THREE.Mesh(B.runeBand(0.71, 0.3), this.glowMat);
             band.position.set(0, -1.5, 0);
             elbowGroup.add(band);
             this.parts.bands.push(band);
@@ -825,7 +930,10 @@ class KratorEntity {
         this.pelvisGroup.add(this.rightHip);
 
         const buildLeg = (hipGroup) => {
-            const thigh = new THREE.Mesh(new THREE.BoxGeometry(1.15, 1.6, 1.15), stoneMid);
+            const thigh = new THREE.Mesh(G.once('k-thigh', () => G.merge([
+                [B.stone(1.15, 1.15, 1.15, 33), [0, 0.22, 0]],
+                [B.stone(0.98, 0.7, 1.0, 34), [0, -0.45, -0.04], [0, 0, 0], 1, 1.06]
+            ])), stoneMid);
             thigh.position.set(0, -0.8, 0);
             thigh.castShadow = true;
             hipGroup.add(thigh);
@@ -835,7 +943,13 @@ class KratorEntity {
             kneeGroup.position.set(0, -1.5, 0);
             hipGroup.add(kneeGroup);
 
-            const calf = new THREE.Mesh(new THREE.BoxGeometry(1.25, 1.6, 1.35), stoneDark);
+            const calf = new THREE.Mesh(G.once('k-calf', () => G.merge([
+                [B.stone(1.08, 1.2, 1.12, 35), [0, 0.2, 0.06]],
+                [B.stone(1.25, 0.52, 1.35, 36), [0, -0.54, 0], [0, 0, 0], 1, 0.95],
+                [B.stone(0.36, 0.36, 0.36, 37), [-0.42, -0.62, -0.62], [0, 0, 0], 1, 1.12],
+                [B.stone(0.38, 0.4, 0.4, 38), [0, -0.6, -0.65], [0, 0, 0], 1, 1.12],
+                [B.stone(0.36, 0.36, 0.36, 39), [0.42, -0.62, -0.62], [0, 0, 0], 1, 1.12]
+            ])), stoneDark);
             calf.position.set(0, -0.8, 0);
             calf.castShadow = true;
             kneeGroup.add(calf);
@@ -846,6 +960,39 @@ class KratorEntity {
 
         this.leftKnee = buildLeg(this.leftHip);
         this.rightKnee = buildLeg(this.rightHip);
+
+        // Details only the classic giant wears; outfits hide them (see applyCosmetics)
+        this.classicTrim = [];
+        const trim = (parent, geometry, material) => {
+            const mesh = new THREE.Mesh(geometry, material);
+            parent.add(mesh);
+            this.classicTrim.push(mesh);
+        };
+        // Rune cracks across the chest that share the mood colour (cyan / amber / red)
+        const front = G.surface(this.torsoGroup, [chestMesh], -1);
+        trim(this.torsoGroup, G.once('k-cracks', () => {
+            const parts = [];
+            const crack = (probe, dir, pts, w) => {
+                for (let i = 0; i < pts.length - 1; i++) {
+                    const a = new THREE.Vector3(pts[i][0], pts[i][1], 0), b = new THREE.Vector3(pts[i + 1][0], pts[i + 1][1], 0);
+                    a.z = probe(a.x, a.y); b.z = probe(b.x, b.y);
+                    const d = new THREE.Vector3().subVectors(b, a), n = d.length();
+                    const taper = w * (1 - i / pts.length * 0.6);
+                    const e = new THREE.Euler().setFromQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.normalize()));
+                    parts.push([G.refine(new THREE.BoxGeometry(1, 1, 1), { bevel: 0 }), [(a.x + b.x) / 2, (a.y + b.y) / 2, (a.z + b.z) / 2 - dir * 0.02], [e.x, e.y, e.z], [taper, n + taper * 0.5, 0.12]]);
+                }
+            };
+            [-1, 1].forEach(s => {
+                crack(front, -1, [[s * 0.14, 2.5], [s * 0.5, 2.18], [s * 0.4, 1.86], [s * 0.7, 1.55]], 0.1);
+                crack(front, -1, [[s * 0.5, 2.18], [s * 0.88, 2.3], [s * 1.04, 2.58]], 0.075);
+            });
+            crack(front, -1, [[0.14, 2.5], [-0.14, 2.5]], 0.1);
+            return G.merge(parts);
+        }), this.glowMat);
+        // Blunt lower tusks
+        trim(this.jawGroup, G.once('k-tusks', () => G.merge([-1, 1].map(s =>
+            [G.refine(new THREE.ConeGeometry(0.15, 0.46, 5), { bevel: 0.12 }), [s * 0.52, 0.16, -0.94], [0.12, 0, s * -0.12]]
+        ))), stoneLight);
     }
 
     // Create First-Person Stone Forearms attached to the camera so the Krator player feels the posture shift!
@@ -856,20 +1003,24 @@ class KratorEntity {
         // Reuse the (possibly skinned) third-person forearm/fist materials so the first-person arms match the outfit
         const p = this.parts || {};
         const stoneDark = (p.forearms && p.forearms[1] && p.forearms[1].material)
-            || new THREE.MeshStandardMaterial({ color: this.isKoloss ? 0x474540 : 0x3b3842, roughness: 0.9, metalness: 0.12, flatShading: true });
+            || new THREE.MeshStandardMaterial({ color: this.isKoloss ? 0x474540 : 0x3b3842, roughness: 0.9, metalness: 0.12, flatShading: true, vertexColors: true });
         const stoneLight = (p.fists && p.fists[1] && p.fists[1].material)
-            || new THREE.MeshStandardMaterial({ color: this.isKoloss ? 0x827d73 : 0x716c7d, roughness: 0.8, metalness: 0.1, flatShading: true });
+            || new THREE.MeshStandardMaterial({ color: this.isKoloss ? 0x827d73 : 0x716c7d, roughness: 0.8, metalness: 0.1, flatShading: true, vertexColors: true });
 
         const makeFpArm = (side) => {
             const g = new THREE.Group();
             g.position.set(side * 1.15, -0.95, -1.45);
-            const arm = new THREE.Mesh(new THREE.BoxGeometry(0.52, 1.25, 0.55), stoneDark);
+            const arm = new THREE.Mesh(KVFGeo.once('k-fparm' + side, () => KVFGeo.merge([
+                [BodyShapes.stone(0.52, 0.8, 0.55, 27), [0, 0.22, 0]],
+                [BodyShapes.stone(0.45, 0.6, 0.47, 26), [0, -0.32, 0], [0, 0, 0], 1, 0.95],
+                [BodyShapes.stone(0.2, 0.7, 0.36, 28), [side * 0.16, 0.1, 0.07], [0, 0, 0], 1, 1.08]
+            ])), stoneDark);
             arm.rotation.x = 0.95;
             g.add(arm);
-            const fist = new THREE.Mesh(new THREE.DodecahedronGeometry(0.45, 0), stoneLight);
+            const fist = new THREE.Mesh(BodyShapes.fist(side, 0.43), stoneLight);
             fist.position.set(0, -0.35, -0.55);
             g.add(fist);
-            const rune = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.14, 0.56), this.glowMat);
+            const rune = new THREE.Mesh(BodyShapes.runeBand(0.29, 0.15), this.glowMat);
             rune.position.set(0, -0.1, -0.25);
             rune.rotation.x = 0.95;
             g.add(rune);
@@ -1229,8 +1380,14 @@ class FleshlingEntity {
         this.activeBling = parsed.bling;
         if (parsed.loadout) this.loadout = parsed.loadout;
         const info = C ? (C.applySkin(this, 'fleshling', parsed.skin) || {}) : {};
+        this.classicTrim.forEach(m => { m.visible = !parsed.skin || parsed.skin === 'default'; });
         const faceDZ = info.faceDZ || 0;
         const faceDY = info.faceDY || 0;
+
+        // Measure the dressed body so accessories rest on it, whatever outfit is worn
+        const face = () => KVFGeo.surface(this.headGroup, [this.headGroup], -1, this.cosmeticNodes);
+        const trunk = (dir) => KVFGeo.surface(this.bodyGroup, [this.bodyGroup], dir,
+            this.cosmeticNodes.concat(this.leftArm, this.rightArm, dir > 0 ? this.headGroup : []));
 
         const has = (id) => this.activeBling.includes(id);
         const hasSanta = has('santaHat');
@@ -1250,7 +1407,7 @@ class FleshlingEntity {
             // Crowns stack precariously ON TOP of Santa Hat (if equipped), skin headwear, or Gnome Hat!
             const baseY = hasSanta
                 ? (info.santaY !== undefined ? info.santaY + 0.5 : 0.68)
-                : (info.crownY !== undefined ? info.crownY : 0.62);
+                : CosmeticsFactory.crownSeat(this.headGroup, this.cosmeticNodes, info.crownFixed ? 0 : 0.92, info.crownY !== undefined ? info.crownY : 0.62);
             const { root, tiers } = CosmeticsFactory.buildCrownTower(this.crownCount, 0.92, baseY);
             if (root) {
                 this.headGroup.add(root);
@@ -1261,29 +1418,33 @@ class FleshlingEntity {
 
         if (has('sunglasses')) {
             const shades = CosmeticsFactory.buildSunglasses(1.06);
-            shades.position.set(0, 0.08 + faceDY, -0.26 + faceDZ);
+            const y = 0.08 + faceDY;
+            shades.position.set(0, y, KVFGeo.reach(face(), [-1, 1].flatMap(x => [[x * 0.07, y + 0.02], [x * 0.1, y], [x * 0.15, y + 0.02]]), -1, -0.26 + faceDZ) - 0.017);
             this.headGroup.add(shades);
             this.cosmeticNodes.push(shades);
         }
 
         if (has('flower') && this.rightArm) {
             const flower = CosmeticsFactory.buildHandFlower(0.95);
-            flower.position.set(0.02, -0.14, -0.09);
-            flower.rotation.set(0.35, 0.2, -0.15);
+            // Held in the mitten, leaning away from the sleeve
+            flower.position.set(0, -0.2, -0.066);
+            flower.rotation.set(-0.42, 0.2, -0.12);
             this.rightArm.add(flower);
             this.cosmeticNodes.push(flower);
         }
 
         if (has('mustache')) {
             const stache = CosmeticsFactory.buildMustache(1.1);
-            stache.position.set(0, -0.055 + faceDY, -0.265 + faceDZ);
+            const y = -0.055 + faceDY;
+            stache.position.set(0, y, KVFGeo.reach(face(), [-1, 1].flatMap(x => [[x * 0.1, y], [x * 0.14, y]]), -1, -0.265 + faceDZ) - 0.014);
             this.headGroup.add(stache);
             this.cosmeticNodes.push(stache);
         }
 
         if (has('bowtie')) {
             const bow = CosmeticsFactory.buildBowtie(1.05);
-            bow.position.set(0, 0.56, -0.32 + (info.chestDZ || 0));
+            const y = 0.56;
+            bow.position.set(0, y, KVFGeo.reach(trunk(-1), [-1, 1].flatMap(x => [[x * 0.005, y], [x * 0.07, y], [x * 0.13, y]]), -1, -0.32 + (info.chestDZ || 0)) - 0.012);
             this.bodyGroup.add(bow);
             this.cosmeticNodes.push(bow);
         }
@@ -1301,10 +1462,12 @@ class FleshlingEntity {
 
         if (has('cape')) {
             const cape = CosmeticsFactory.buildCape(1.05);
-            cape.position.set(0, 0.64, 0.35 + (info.backDZ || 0));
-            cape.rotation.x = 0.28;
-            this.bodyGroup.add(cape);
-            this.cosmeticNodes.push(cape);
+            cape.position.set(0, 0.65, CosmeticsFactory.capeSeat(trunk(1), 0.65, 1.05, 0.35 + (info.backDZ || 0)));
+            cape.rotation.x = -0.28;
+            const yoke = CosmeticsFactory.capeYoke(cape.position.z, KVFGeo.reach(trunk(1), [[-0.15 * 1.05, 0.65], [0.15 * 1.05, 0.65]], 1, 0), 1.05);
+            yoke.position.y = 0.65;
+            this.bodyGroup.add(cape, yoke);
+            this.cosmeticNodes.push(cape, yoke);
             this.capePivot = cape;
         }
     }
@@ -1331,7 +1494,8 @@ class FleshlingEntity {
         }
 
         if (this.capePivot) {
-            const targetAngle = 0.20 + speedFactor * 0.82 + Math.sin(t * (4.5 + speedFactor * 8.0)) * (0.06 + speedFactor * 0.16);
+            // Negative = away from the back (it used to swing forwards, through the body)
+            const targetAngle = -(0.20 + speedFactor * 0.82 + Math.sin(t * (4.5 + speedFactor * 8.0)) * (0.06 + speedFactor * 0.16));
             this.capePivot.rotation.x += (targetAngle - this.capePivot.rotation.x) * Math.min(1, dt * 10);
         }
 
@@ -1378,29 +1542,37 @@ class FleshlingEntity {
         this.bodyGroup = new THREE.Group();
         this.root.add(this.bodyGroup);
 
-        const tunicMat = new THREE.MeshStandardMaterial({ color: 0x3b4d3b, roughness: 0.9, flatShading: true });
-        const skinMat = new THREE.MeshStandardMaterial({ color: 0xf4c29f, roughness: 0.75, flatShading: true });
-        const beardMat = new THREE.MeshStandardMaterial({ color: 0xf5f3eb, roughness: 0.85, flatShading: true });
-        const bootMat = new THREE.MeshStandardMaterial({ color: 0x2b1e16, roughness: 0.9, flatShading: true });
+        const tunicMat = new THREE.MeshStandardMaterial({ color: 0x3b4d3b, roughness: 0.9, flatShading: true, vertexColors: true });
+        const skinMat = new THREE.MeshStandardMaterial({ color: 0xf4c29f, roughness: 0.75, flatShading: true, vertexColors: true });
+        const beardMat = new THREE.MeshStandardMaterial({ color: 0xf5f3eb, roughness: 0.85, flatShading: true, vertexColors: true });
+        const bootMat = new THREE.MeshStandardMaterial({ color: 0x2b1e16, roughness: 0.9, flatShading: true, vertexColors: true });
         const eyeWhiteMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
         const pupilMat = new THREE.MeshBasicMaterial({ color: 0x111111 });
-        this.hatMat = new THREE.MeshStandardMaterial({ color: this.hatColor, roughness: 0.65, flatShading: true });
+        this.hatMat = new THREE.MeshStandardMaterial({ color: this.hatColor, roughness: 0.65, flatShading: true, vertexColors: true });
 
         // Rig references used by the skin system (skins.js)
         this.mats = { tunic: tunicMat, skin: skinMat, beard: beardMat, boot: bootMat, eyeWhite: eyeWhiteMat, pupil: pupilMat, hat: this.hatMat };
         this.parts = { eyeWhites: [], pupils: [] };
 
-        // Stubby Boots
-        this.leftFoot = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.18, 0.32), bootMat);
+        const G = KVFGeo;
+        const soft = (w, h, d, seed) => G.refine(new THREE.BoxGeometry(w, h, d), { bevel: 0.2, tone: 0.03, edge: 0.06, seed });
+
+        // Stubby Boots (rounded toe, darker sole, turned-down cuff)
+        const bootGeo = G.once('f-boot', () => G.merge([
+            [soft(0.205, 0.125, 0.31, 1), [0, -0.012, 0.0]],
+            [soft(0.22, 0.045, 0.32, 2), [0, -0.0675, 0], [0, 0, 0], 1, 0.62],
+            [soft(0.2, 0.09, 0.19, 3), [0, 0.045, 0.06], [0, 0, 0], 1, 1.2]
+        ]));
+        this.leftFoot = new THREE.Mesh(bootGeo, bootMat);
         this.leftFoot.position.set(-0.15, 0.09, -0.04);
         this.root.add(this.leftFoot);
 
-        this.rightFoot = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.18, 0.32), bootMat);
+        this.rightFoot = new THREE.Mesh(bootGeo, bootMat);
         this.rightFoot.position.set(0.15, 0.09, -0.04);
         this.root.add(this.rightFoot);
 
         // Plump Gnome Tunic Belly
-        const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.36, 0.52, 7), tunicMat);
+        const torso = new THREE.Mesh(G.once('f-torso', () => G.shade(G.refine(new THREE.CylinderGeometry(0.26, 0.342, 0.52, 7), { bevel: 0.04, tone: 0.045 }), 0.12)), tunicMat);
         torso.position.set(0, 0.42, 0);
         torso.castShadow = true;
         this.bodyGroup.add(torso);
@@ -1411,19 +1583,28 @@ class FleshlingEntity {
         this.headGroup.position.set(0, 0.78, 0);
         this.bodyGroup.add(this.headGroup);
 
-        const head = new THREE.Mesh(new THREE.DodecahedronGeometry(0.26, 0), skinMat);
+        const head = new THREE.Mesh(G.refine(new THREE.DodecahedronGeometry(0.26, 0), { bevel: 0.1, tone: 0.025, edge: 0.03 }), skinMat);
         head.castShadow = true;
         this.headGroup.add(head);
         this.parts.head = head;
 
         // Funny Bulbous Gnome Nose
-        const nose = new THREE.Mesh(new THREE.DodecahedronGeometry(0.09, 0), skinMat);
+        const nose = new THREE.Mesh(G.refine(new THREE.DodecahedronGeometry(0.09, 0), { bevel: 0.12, edge: 0.05 }), skinMat);
         nose.position.set(0, 0.0, -0.26);
         this.headGroup.add(nose);
         this.parts.nose = nose;
 
         // Bushy White Gnome Beard
-        const beard = new THREE.Mesh(new THREE.ConeGeometry(0.23, 0.38, 6), beardMat);
+        const beard = new THREE.Mesh(G.once('f-beard', () => {
+            // Overlapping tufts instead of one flat cone (tip points down once rotated below)
+            const tuft = (r, h, seed) => G.refine(new THREE.ConeGeometry(r, h, 6), { bevel: 0.04, tone: 0.04, edge: 0.02, seed });
+            return G.merge([
+                [tuft(0.23, 0.38, 0)],
+                [tuft(0.135, 0.3, 1), [-0.095, -0.045, 0.04], [0, 0, 0.1], 1, 0.95],
+                [tuft(0.135, 0.3, 2), [0.095, -0.045, 0.04], [0, 0, -0.1], 1, 0.95],
+                [tuft(0.125, 0.33, 3), [0, -0.02, 0.095], [0.06, 0.5, 0], 1, 1.03]
+            ]);
+        }), beardMat);
         beard.rotation.x = Math.PI - 0.2;
         beard.position.set(0, -0.18, -0.14);
         this.headGroup.add(beard);
@@ -1447,31 +1628,78 @@ class FleshlingEntity {
         this.hatGroup.position.set(0, 0.18, 0);
         this.headGroup.add(this.hatGroup);
 
-        const hatBase = new THREE.Mesh(new THREE.ConeGeometry(0.31, 0.62, 7), this.hatMat);
+        const hatBase = new THREE.Mesh(G.once('f-hat', () => G.merge([
+            // One bent felt cone (it used to be two cones with a gap between them) plus a rolled hem
+            [G.loft([[0, -0.31, 0, 0.3], [0, -0.14, 0, 0.225], [0, 0.03, 0.008, 0.158], [0, 0.17, 0.03, 0.112], [0, 0.265, 0.056, 0.082]], 7, { tone: 0.04, flatBase: true })],
+            [G.refine(new THREE.CylinderGeometry(0.292, 0.31, 0.07, 7), { bevel: 0.2 }), [0, -0.275, 0], [0, 0, 0], 1, 0.84]
+        ])), this.hatMat);
         hatBase.position.set(0, 0.28, 0);
         hatBase.castShadow = true;
         this.hatGroup.add(hatBase);
         this.parts.hatBase = hatBase;
 
         // Crooked hat tip for extra gnome personality
-        const hatTip = new THREE.Mesh(new THREE.ConeGeometry(0.14, 0.35, 6), this.hatMat);
-        hatTip.position.set(0, 0.64, 0.08);
-        hatTip.rotation.x = -0.38;
+        const hatTip = new THREE.Mesh(G.once('f-hattip', () =>
+            G.loft([[0, -0.1, 0.055, 0.084], [0, -0.03, 0.068, 0.08], [0, 0.04, 0.062, 0.058], [0, 0.1, 0.035, 0.032], [0, 0.17, -0.02, 0]], 7, { tone: 0.04 })
+        ), this.hatMat);
+        hatTip.position.set(0, 0.64, 0);
         this.hatGroup.add(hatTip);
         this.parts.hatTip = hatTip;
 
-        // Stubby Arms
-        this.leftArm = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.34, 0.14), tunicMat);
+        // Stubby Arms (tapered sleeve, cuff and a mitten hand)
+        const sleeveGeo = G.once('f-sleeve', () => G.merge([
+            [soft(0.13, 0.32, 0.13, 5), [0, 0.01, 0]],
+            [soft(0.14, 0.06, 0.14, 6), [0, -0.14, 0], [0, 0, 0], 1, 0.84]
+        ]));
+        const handGeo = side => G.once('f-hand' + side, () => G.merge([
+            [soft(0.1, 0.09, 0.115, 7)],
+            [soft(0.04, 0.06, 0.045, 8), [-side * 0.045, 0.004, -0.05], [0.2, 0, side * 0.35]]
+        ]));
+        this.leftArm = new THREE.Mesh(sleeveGeo, tunicMat);
         this.leftArm.position.set(-0.34, 0.45, 0);
         this.bodyGroup.add(this.leftArm);
 
-        this.rightArm = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.34, 0.14), tunicMat);
+        this.rightArm = new THREE.Mesh(sleeveGeo, tunicMat);
         this.rightArm.position.set(0.34, 0.45, 0);
         this.bodyGroup.add(this.rightArm);
+        this.parts.hands = [[-1, this.leftArm], [1, this.rightArm]].map(([side, arm]) => {
+            const hand = new THREE.Mesh(handGeo(side), skinMat);
+            hand.position.set(0, -0.205, -0.005);
+            arm.add(hand);
+            return hand;
+        });
         this.parts.leftArm = this.leftArm;
         this.parts.rightArm = this.rightArm;
         this.parts.leftFoot = this.leftFoot;
         this.parts.rightFoot = this.rightFoot;
+
+        // Details only the classic gnome wears; outfits hide them (see applyCosmetics)
+        const paint = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.8, flatShading: true, vertexColors: true });
+        this.classicTrim = [];
+        const trim = (parent, geometry, material = paint) => {
+            const mesh = new THREE.Mesh(geometry, material);
+            parent.add(mesh);
+            this.classicTrim.push(mesh);
+        };
+        trim(this.bodyGroup, G.once('f-hem', () => G.merge([
+            [G.refine(new THREE.CylinderGeometry(0.336, 0.36, 0.06, 7), { bevel: 0.15 }), [0, 0.19, 0], [0, 0, 0], 1, 0.8]
+        ])), tunicMat);
+        trim(this.bodyGroup, G.once('f-belt', () => G.merge([
+            [G.refine(new THREE.CylinderGeometry(0.33, 0.342, 0.065, 7), { bevel: 0.15 }), [0, 0.31, 0], [0, 0, 0], 1, '#5b3a22'],
+            [soft(0.12, 0.09, 0.03, 9), [0, 0.31, -0.325], [0, 0, 0], 1, '#e0b23c'],
+            [soft(0.062, 0.042, 0.036, 9), [0, 0.31, -0.327], [0, 0, 0], 1, '#4a2f1b'],
+            [soft(0.085, 0.1, 0.06, 10), [0.2, 0.275, -0.255], [0.1, -0.65, 0], 1, '#74492a'],
+            [soft(0.09, 0.035, 0.066, 10), [0.2, 0.31, -0.258], [0.1, -0.65, 0], 1, '#5b3a22']
+        ])));
+        trim(this.headGroup, G.once('f-face', () => {
+            const parts = [];
+            [-1, 1].forEach(s => {
+                parts.push([soft(0.105, 0.032, 0.05, 11), [s * 0.105, 0.152, -0.236], [0, 0, s * -0.14], 1, '#f5f3eb']);
+                parts.push([G.refine(new THREE.ConeGeometry(0.05, 0.13, 5), { bevel: 0.12 }), [s * 0.265, 0.03, 0.01], [0, 0, s * -1.25], [1, 1, 0.6], '#eeb692']);
+                parts.push([G.refine(new THREE.DodecahedronGeometry(0.045, 0)), [s * 0.152, 0.005, -0.2], [0, s * -0.6, 0], [1, 0.75, 0.5], '#ec9a86']);
+            });
+            return G.merge(parts);
+        }));
     }
 
     setHatColor(color) {
