@@ -7,6 +7,16 @@
 (function () {
     const reg = (def) => window.KVFCosmetics.registerSkin('fleshling', def);
 
+    // Helper: dress the mitten hands in glove material
+    function gloves(ctx, mat) {
+        (ctx.parts.hands || []).forEach(h => ctx.setMat(h, mat));
+    }
+
+    // Helper: helmet chin strap running from ear to ear under the chin
+    function chinStrap(ctx, mat, tube) {
+        ctx.add(ctx.ent.headGroup, ctx.torus(0.262, tube, mat, 5, 14, Math.PI), 0, 0.09, -0.03, 0.32, 0, Math.PI, [1, 1.12, 1]);
+    }
+
     // Helper: 3D block letter 'F' built in the XY plane facing +Z (rotate +/-PI/2 around Y for helmet sides)
     function buildLetterF(ctx, mat, s = 1.0) {
         const g = ctx.group();
@@ -39,7 +49,7 @@
             ctx.add(e.bodyGroup, ctx.cyl(0.335, 0.348, 0.065, 10, white), 0, 0.3, 0);
             ctx.add(e.bodyGroup, ctx.box(0.09, 0.075, 0.035, gold), 0, 0.3, -0.348);
             ctx.add(e.bodyGroup, ctx.cyl(0.255, 0.275, 0.065, 10, black), 0, 0.66, 0);
-            ctx.add(e.bodyGroup, ctx.box(0.055, 0.44, 0.04, white), 0, 0.47, -0.30, 0.14, 0, 0.56);
+            ctx.drape(e.bodyGroup, p.torso, -1, [[-0.2, 0.655, 0.06], [0.2, 0.32, 0.06]], white, { step: 0.05 });
             for (let i = 0; i < 4; i++) {
                 ctx.add(e.bodyGroup, ctx.box(0.042, 0.042, 0.03, gold), 0, 0.38 + i * 0.075, -0.32 + i * 0.013);
             }
@@ -54,13 +64,21 @@
             const hat = ctx.hat();
             ctx.add(hat, ctx.cyl(0.27, 0.3, 0.78, 10, fur), 0, 0.33, 0.01);
             ctx.add(hat, ctx.ball(0.28, fur), 0, 0.72, 0.01, 0, 0, 0, [1, 0.58, 1]);
-            const r = ctx.rng(7);
-            for (let i = 0; i < 14; i++) {
-                const a = r() * Math.PI * 2, y = 0.04 + r() * 0.68;
-                ctx.add(hat, ctx.ball(0.065, fur), Math.cos(a) * 0.28, y, Math.sin(a) * 0.28);
-            }
-            ctx.add(e.headGroup, ctx.torus(0.255, 0.016, gold, 5, 16, Math.PI), 0, 0.1, -0.02, 0, Math.PI / 2, Math.PI);
-            ctx.add(hat, ctx.cone(0.058, 0.32, 6, coat), 0.28, 0.5, 0.0, 0, 0, -0.14);
+            // Rows of overlapping fur tufts so it reads as bearskin from every side
+            ctx.add(hat, ctx.fused('bearskin', fur, G => {
+                const tuft = G.refine(new THREE.ConeGeometry(0.07, 0.2, 4), { bevel: 0.05, tone: 0.3, edge: 0.35 });
+                const parts = [];
+                for (let row = 0; row < 6; row++) {
+                    for (let i = 0; i < 11; i++) {
+                        const a = (i + (row % 2) * 0.5) / 11 * Math.PI * 2 + G.hash(i, row) * 0.15, rad = 0.275 - row * 0.006;
+                        parts.push([tuft, [Math.cos(a) * rad, 0.06 + row * 0.125, Math.sin(a) * rad], [Math.PI - 0.16, Math.PI / 2 - a, 0, 'YXZ'], 1, 1 + G.hash(row, i) * 0.9]);
+                    }
+                }
+                return parts;
+            }));
+            chinStrap(ctx, gold, 0.014);
+            ctx.add(hat, ctx.loft([[0, 0, 0, 0.03], [0.02, 0.12, 0, 0.055], [0.03, 0.24, 0, 0.045], [0.015, 0.36, 0, 0]], 6, coat), 0.3, 0.36, 0);
+            gloves(ctx, white);
 
             ctx.info.crownY = 1.05;
             ctx.info.haloY = 1.18;
@@ -97,12 +115,13 @@
             ctx.add(e.bodyGroup, ctx.cyl(0.415, 0.428, 0.04, 9, gold), 0, 0.11, 0);
             ctx.add(e.bodyGroup, ctx.cyl(0.325, 0.34, 0.055, 9, gold), 0, 0.34, 0);
             ctx.add(e.bodyGroup, ctx.cyl(0.28, 0.34, 0.09, 8, robeTrim), 0, 0.65, 0);
-            [[-0.14, 0.48, -0.28], [0.15, 0.43, -0.29], [0.02, 0.24, -0.36]].forEach(pt => {
+            [[-0.15, 0.47, -0.265], [0.16, 0.43, -0.27], [0.02, 0.235, -0.365]].forEach(pt => {
                 ctx.add(e.bodyGroup, ctx.octa(0.038, starGlow), pt[0], pt[1], pt[2]);
             });
             // Wizard staff strapped diagonally on back with team-colored glowing orb
             const staff = ctx.add(e.bodyGroup, ctx.group(), -0.34, 0.48, 0.18, 0.18, 0, 0.32);
-            ctx.put(staff, ctx.cyl(0.024, 0.028, 1.1, 6, wood), 0, 0.15, 0);
+            ctx.put(staff, ctx.loft([[0.01, -0.4, 0, 0.026], [-0.012, -0.12, 0, 0.022], [0.012, 0.16, 0, 0.027], [-0.008, 0.42, 0, 0.022], [0, 0.68, 0, 0.03]], 6, wood), 0, 0, 0);
+            ctx.put(staff, ctx.cyl(0.036, 0.03, 0.05, 6, gold), 0, 0.64, 0);
             ctx.put(staff, ctx.torus(0.075, 0.018, gold, 5, 10), 0, 0.74, 0);
             const orb = ctx.put(staff, ctx.octa(0.068, sparkTeam), 0, 0.74, 0);
 
@@ -110,14 +129,13 @@
             const hat = ctx.hat();
             ctx.add(hat, ctx.cyl(0.46, 0.48, 0.036, 12, robe), 0, 0.03, 0);
             ctx.add(hat, ctx.cyl(0.29, 0.31, 0.06, 10, gold), 0, 0.07, 0);
-            ctx.add(hat, ctx.cone(0.29, 0.62, 9, robe), 0, 0.38, 0.01, -0.08, 0, 0);
-            ctx.add(hat, ctx.cone(0.14, 0.38, 7, robe), 0.06, 0.72, 0.12, -0.68, 0, -0.35);
+            ctx.add(hat, ctx.loft([[0, 0.05, 0, 0.295], [0, 0.24, 0.005, 0.215], [0, 0.42, 0.02, 0.15], [0.01, 0.57, 0.06, 0.112], [0.03, 0.68, 0.12, 0.085], [0.07, 0.76, 0.16, 0.06], [0.12, 0.81, 0.13, 0.035], [0.16, 0.83, 0.06, 0]], 9, robe, { flatBase: true }));
             ctx.add(hat, ctx.octa(0.045, starGlow), -0.14, 0.32, -0.22);
             ctx.add(hat, ctx.octa(0.04, starGlow), 0.15, 0.44, -0.17);
             ctx.add(hat, ctx.octa(0.038, starGlow), 0.02, 0.56, -0.14);
 
             // Animated magical sparkle aura orbiting the gnome!
-            const auraGroup = ctx.add(e.bodyGroup, ctx.group(), 0, 0.55, 0);
+            const auraGroup = ctx.loose(ctx.add(e.bodyGroup, ctx.group(), 0, 0.55, 0));
             const sparkles = [];
             const sparkMats = [starGlow, sparkTeam, sparkCyan];
             for (let i = 0; i < 10; i++) {
@@ -180,10 +198,13 @@
                 const arm = s < 0 ? p.leftArm : p.rightArm;
                 ctx.add(arm, ctx.box(0.16, 0.12, 0.16, armor), 0, -0.14, 0);
             });
-            const shield = ctx.add(p.leftArm, ctx.group(), -0.1, -0.02, -0.04, 0, Math.PI / 2, 0);
-            ctx.put(shield, ctx.box(0.28, 0.34, 0.04, armor), 0, 0, 0);
-            ctx.put(shield, ctx.box(0.05, 0.3, 0.05, gold), 0, 0, 0.008);
-            ctx.put(shield, ctx.box(0.24, 0.05, 0.05, gold), 0, 0.04, 0.008);
+            const shield = ctx.add(p.leftArm, ctx.group(), -0.1, -0.02, -0.04, 0, -Math.PI / 2, 0); // cross faces outwards
+            ctx.put(shield, ctx.fused('knightShield', armor, G => [
+                [G.refine(new THREE.BoxGeometry(0.28, 0.2, 0.04), { bevel: 0.3 }), [0, 0.07, 0]],
+                [G.refine(new THREE.CylinderGeometry(0.162, 0.162, 0.04, 3), { bevel: 0.2 }), [0, -0.06, 0], [Math.PI / 2, Math.PI, 0], [1, 1, 1.05]]
+            ]));
+            ctx.put(shield, ctx.box(0.045, 0.32, 0.03, gold), 0, -0.01, 0.018);
+            ctx.put(shield, ctx.box(0.24, 0.045, 0.03, gold), 0, 0.06, 0.018);
 
             const hat = ctx.hat();
             ctx.add(hat, ctx.cyl(0.30, 0.32, 0.44, 10, armor), 0, -0.04, 0);
@@ -191,9 +212,16 @@
             ctx.add(hat, ctx.box(0.42, 0.22, 0.16, armor), 0, -0.07, -0.26);
             ctx.add(hat, ctx.box(0.34, 0.05, 0.04, slit), 0, -0.04, -0.335);
             ctx.add(hat, ctx.box(0.44, 0.03, 0.18, gold), 0, 0.04, -0.26);
-            for (let i = 0; i < 4; i++) {
-                ctx.add(hat, ctx.ball(0.095 - i * 0.012, plumeMat), 0, 0.49 - i * 0.05, -0.02 + i * 0.11, 0, 0, 0, [0.55, 1.0, 1.25]);
-            }
+            // Sweeping plume, riveted visor with breathing slits
+            ctx.add(hat, ctx.fused('knightPlume', plumeMat, G => [0, 1, 2, 3, 4, 5].map(i => {
+                const a = -0.5 + i * 0.42;
+                return [G.loft([[0, 0, 0, 0.03], [0, 0.07, 0.01, 0.062], [0, 0.14, 0.035, 0.05], [0, 0.2, 0.08, 0]], 6, { flatten: 1.3, seed: i }),
+                    [0, 0.17 + Math.cos(a) * 0.285, Math.sin(a) * 0.285], [a, 0, 0], [0.62, 1.15 - i * 0.07, 1], i % 2 ? 0.88 : 1.05];
+            })));
+            ctx.add(hat, ctx.cyl(0.038, 0.05, 0.07, 8, gold), 0, 0.47, -0.05);
+            [-0.11, -0.055, 0, 0.055, 0.11].forEach(vx => ctx.add(hat, ctx.box(0.018, 0.07, 0.03, slit), vx, -0.12, -0.33));
+            [-0.19, 0.19].forEach(vx => ctx.add(hat, ctx.ball(0.02, gold), vx, -0.13, -0.34));
+            gloves(ctx, armorDark);
 
             ctx.info.faceDZ = -0.11;
             ctx.info.crownY = 0.65;
@@ -234,8 +262,10 @@
                 ctx.add(arm, ctx.box(0.15, 0.05, 0.15, trim), 0, 0.02, 0);
             });
             [p.leftFoot, p.rightFoot].forEach(foot => {
-                ctx.add(foot, ctx.cone(0.08, 0.2, 6, trim), 0, 0.05, -0.2, -0.85, 0, 0);
-                ctx.add(foot, ctx.ball(0.068, white), 0, 0.13, -0.28);
+                // Toe curls up and back over itself
+                ctx.add(foot, ctx.loft([[0, -0.03, -0.12, 0.085], [0, -0.02, -0.2, 0.066], [0, 0.03, -0.262, 0.045], [0, 0.085, -0.265, 0.03]], 6, main));
+                ctx.add(foot, ctx.box(0.23, 0.05, 0.2, trim), 0, 0.075, 0.06);
+                ctx.add(foot, ctx.ball(0.045, white), 0, 0.115, -0.25);
             });
             [-1, 1].forEach(s => {
                 ctx.add(e.headGroup, ctx.cone(0.065, 0.22, 5, ctx.mats.skin), s * 0.31, 0.04, 0.02, 0, 0, s * -1.35);
@@ -243,10 +273,10 @@
 
             const hat = ctx.hat();
             ctx.add(hat, ctx.cyl(0.32, 0.34, 0.09, 10, white), 0, 0.03, 0);
-            ctx.add(hat, ctx.cone(0.29, 0.56, 8, main), 0, 0.33, 0.02, -0.12, 0, 0);
-            ctx.add(hat, ctx.cyl(0.20, 0.24, 0.12, 8, trim), 0, 0.22, 0.01, -0.12, 0, 0);
-            ctx.add(hat, ctx.cone(0.13, 0.32, 7, main), 0.13, 0.56, 0.12, -0.7, 0, -0.75);
-            ctx.add(hat, ctx.ball(0.115, white), 0.25, 0.53, 0.21);
+            ctx.add(hat, ctx.loft([[0, 0.05, 0, 0.3], [0, 0.18, 0.008, 0.238], [0.005, 0.33, 0.025, 0.172], [0.03, 0.46, 0.055, 0.128], [0.085, 0.57, 0.105, 0.098], [0.16, 0.6, 0.16, 0.07], [0.235, 0.56, 0.2, 0.05]], 8, main, { flatBase: true }));
+            ctx.add(hat, ctx.cyl(0.208, 0.248, 0.09, 8, trim), 0, 0.215, 0.011, 0.07, 0, 0);
+            ctx.add(hat, ctx.ball(0.11, white), 0.262, 0.5, 0.215);
+            ctx.add(hat, ctx.ball(0.05, gold), 0, 0.2, -0.24);
 
             ctx.info.crownY = 0.76;
             ctx.info.haloY = 0.96;
@@ -302,6 +332,15 @@
                 ctx.add(foot, ctx.box(0.22, 0.12, 0.06, leather), 0, 0.38, 0.05);
             });
 
+            // Loose hood resting on the shoulders and prayer beads hanging in front
+            ctx.add(e.bodyGroup, ctx.fused('monkHood', cowl, G => [
+                [G.loft([[0, 0.02, 0.0, 0.05], [0, 0, 0.05, 0.12], [0, -0.06, 0.09, 0.11], [0, -0.14, 0.09, 0]], 7, { flatten: 0.8 }), [0, 0, 0], [0, 0, 0], [1.5, 1, 1]]
+            ]), 0, 0.66, 0.2);
+            for (let i = 0; i < 7; i++) {
+                const u = (i / 6 - 0.5) * 2;
+                ctx.add(e.bodyGroup, ctx.ball(i === 3 ? 0.032 : 0.024, beadWood), u * 0.13, 0.47 + u * u * 0.1, -0.318 + (1 - u * u) * 0.01);
+            }
+
             ctx.info.crownY = 0.32;
             ctx.info.haloY = 0.56;
             ctx.info.santaY = 0.22;
@@ -332,23 +371,31 @@
             ctx.add(e.bodyGroup, ctx.cyl(0.355, 0.38, 0.055, 10, gold), 0, 0.17, 0);
             ctx.add(e.bodyGroup, ctx.cyl(0.275, 0.29, 0.05, 10, gold), 0, 0.66, 0);
             ctx.add(e.bodyGroup, ctx.cyl(0.32, 0.335, 0.048, 10, gold), 0, 0.38, 0);
-            ctx.add(e.bodyGroup, ctx.box(0.085, 0.48, 0.04, gold), 0, 0.42, -0.305, 0.16, 0, 0);
+            ctx.drape(e.bodyGroup, p.torso, -1, [[0, 0.65, 0.07], [0, 0.18, 0.1]], gold, { lift: 0.025 });
             [p.leftArm, p.rightArm].forEach(arm => {
                 ctx.add(arm, ctx.box(0.155, 0.048, 0.155, gold), 0, -0.145, 0);
             });
 
             const hat = ctx.hat();
             ctx.add(hat, ctx.cyl(0.31, 0.33, 0.06, 9, gold), 0, 0.03, 0);
-            ctx.add(hat, ctx.cone(0.30, 0.58, 8, robe), 0, 0.32, 0);
-            ctx.add(hat, ctx.cone(0.13, 0.3, 6, robe), 0, 0.64, 0.07, -0.35, 0, 0);
+            ctx.add(hat, ctx.loft([[0, 0.05, 0, 0.3], [0, 0.22, 0, 0.215], [0, 0.4, 0.01, 0.14], [0, 0.54, 0.04, 0.095], [0, 0.66, 0.06, 0.06], [0, 0.79, 0.02, 0]], 8, robe, { flatBase: true }));
             const hatHalo = ctx.add(hat, ctx.torus(0.24, 0.028, haloGlow, 6, 18), 0, 0.52, 0, Math.PI / 2, 0, 0);
 
             const wings = [];
             [-1, 1].forEach(s => {
                 const piv = ctx.add(e.bodyGroup, ctx.group(), s * 0.16, 0.54, 0.26, 0, s * -0.35, 0);
-                ctx.put(piv, ctx.box(0.38, 0.24, 0.045, wingWhite), s * 0.2, 0.04, 0.06, 0, 0, s * 0.24);
-                ctx.put(piv, ctx.box(0.30, 0.16, 0.042, wingWhite), s * 0.17, -0.1, 0.06, 0, 0, s * 0.06);
-                ctx.put(piv, ctx.box(0.40, 0.04, 0.05, gold), s * 0.2, 0.16, 0.06, 0, 0, s * 0.24);
+                // Two rows of layered feathers fanning out under a golden wing bone
+                ctx.put(piv, ctx.fused('angelWing' + s, wingWhite, G => {
+                    const feather = (l) => G.loft([[0, 0, 0, 0.028], [0, -l * 0.45, 0, 0.05], [0, -l * 0.85, 0, 0.038], [0, -l, 0, 0]], 6, { flatten: 0.3, seed: 2 });
+                    const parts = [];
+                    for (let i = 0; i < 6; i++) {
+                        const u = i / 5;
+                        parts.push([feather(0.24 + u * 0.12), [s * (0.05 + u * 0.32), 0.03 + u * 0.13, 0.062], [0, 0, s * (0.1 + u * 0.75)], 1, 1 - (i % 2) * 0.05]);
+                        parts.push([feather(0.15 + u * 0.06), [s * (0.05 + u * 0.33), 0.05 + u * 0.13, 0.084], [0, 0, s * (0.1 + u * 0.8)], 1, 1.03 - (i % 2) * 0.05]);
+                    }
+                    return parts;
+                }));
+                ctx.put(piv, ctx.loft([[0, 0, 0, 0.026], [s * 0.18, 0.1, 0, 0.03], [s * 0.36, 0.165, 0, 0.024], [s * 0.43, 0.15, 0, 0]], 6, gold), 0, 0.045, 0.07);
                 wings.push({ piv, s });
             });
             ctx.animate((t, dt, sp) => {
@@ -385,22 +432,24 @@
 
             ctx.add(e.bodyGroup, ctx.torus(0.26, 0.065, fleece, 6, 12), 0, 0.65, 0, Math.PI / 2, 0, 0);
             ctx.add(e.bodyGroup, ctx.cyl(0.355, 0.365, 0.065, 10, fleece), 0, 0.19, 0);
-            ctx.add(e.bodyGroup, ctx.box(0.032, 0.44, 0.035, brass), 0, 0.42, -0.31, 0.18, 0, 0);
+            ctx.drape(e.bodyGroup, p.torso, -1, [[0, 0.64, 0.032], [0, 0.2, 0.032]], brass);
             [-0.14, 0.14].forEach(px => {
-                ctx.add(e.bodyGroup, ctx.box(0.11, 0.1, 0.035, leatherDark), px, 0.34, -0.315, 0.18, 0, 0);
+                ctx.drape(e.bodyGroup, p.torso, -1, [[px, 0.39, 0.11], [px, 0.29, 0.12]], leatherDark, { step: 0.05 });
+                ctx.drape(e.bodyGroup, p.torso, -1, [[px, 0.4, 0.125], [px, 0.365, 0.125]], leather, { lift: 0.03 });
             });
             [p.leftArm, p.rightArm].forEach(arm => {
                 ctx.add(arm, ctx.box(0.155, 0.06, 0.155, fleece), 0, -0.14, 0);
             });
-            const scarfTail = ctx.add(e.bodyGroup, ctx.group(), 0.12, 0.62, 0.24, 0.25, 0.2, 0);
-            ctx.put(scarfTail, ctx.box(0.13, 0.38, 0.035, scarf), 0, -0.18, 0.02);
+            const scarfTail = ctx.add(e.bodyGroup, ctx.group(), 0.12, 0.62, 0.3, -0.28, 0.2, 0);
+            ctx.put(scarfTail, ctx.cloth(0.12, 0.38, ctx.mat(0xf8fafc, { rough: 0.85, side: THREE.DoubleSide }), { cols: 4, rows: 5, flare: 0.35, fold: 0.07 }), 0, 0, 0.03);
+            ctx.put(scarfTail, ctx.box(0.14, 0.06, 0.06, scarf), 0, 0, 0.02);
             ctx.animate((t, dt, sp) => {
-                scarfTail.rotation.x = 0.28 + sp * 0.7 + Math.sin(t * (5 + sp * 8)) * 0.14;
+                scarfTail.rotation.x = -(0.28 + sp * 0.7 + Math.sin(t * (5 + sp * 8)) * 0.14); // streams out behind
             });
 
             const hat = ctx.hat();
             ctx.add(hat, ctx.dome(0.295, leather, 10), 0, -0.1, 0);
-            ctx.add(hat, ctx.cyl(0.285, 0.295, 0.12, 10, leatherDark), 0, -0.12, 0);
+            ctx.add(hat, ctx.cyl(0.275, 0.285, 0.16, 10, leatherDark), 0, -0.12, 0.07); // set back so the eyes show under the goggles
             [-1, 1].forEach(s => {
                 ctx.add(hat, ctx.box(0.06, 0.24, 0.18, leather), s * 0.28, -0.22, 0.02, 0, 0, s * 0.1);
                 ctx.add(hat, ctx.ball(0.055, leatherDark), s * 0.31, -0.2, 0.02);
@@ -411,6 +460,7 @@
                 ctx.add(hat, ctx.cyl(0.066, 0.066, 0.082, 10, glass), gx, 0.02, -0.268, Math.PI / 2, 0, 0);
             });
             ctx.add(hat, ctx.box(0.06, 0.035, 0.04, leatherDark), 0, 0.02, -0.28);
+            gloves(ctx, leatherDark);
 
             ctx.info.crownY = 0.42;
             ctx.info.haloY = 0.68;
@@ -444,8 +494,8 @@
                 ctx.add(e.bodyGroup, ctx.box(0.08, 0.1, 0.06, khaki), px, 0.3, -0.34);
             });
             [-0.14, 0.14].forEach(sx => {
-                ctx.add(e.bodyGroup, ctx.box(0.06, 0.38, 0.04, khaki), sx, 0.49, -0.28, 0.18, 0, 0);
-                ctx.add(e.bodyGroup, ctx.box(0.06, 0.38, 0.04, khaki), sx, 0.49, 0.28, -0.18, 0, 0);
+                [-1, 1].forEach(dir => ctx.drape(e.bodyGroup, p.torso, dir, [[sx, 0.665, 0.055], [sx, 0.29, 0.055]], khaki, { step: 0.08 }));
+                ctx.drape(e.bodyGroup, p.torso, -1, [[sx, 0.6, 0.1], [sx, 0.52, 0.1]], uniform, { lift: 0.032 });
             });
             ctx.add(e.bodyGroup, ctx.cyl(0.075, 0.075, 0.13, 8, khaki), 0.36, 0.29, 0.06, 0, 0, 0.2);
 
@@ -455,13 +505,13 @@
             ctx.put(gun, ctx.cyl(0.022, 0.025, 0.56, 7, gunMetal), 0, 0.34, 0.01);
             ctx.put(gun, ctx.box(0.06, 0.14, 0.06, gunMetal), 0, 0.02, 0.015);
             ctx.put(gun, ctx.box(0.02, 0.05, 0.04, gunMetal), 0, 0.58, 0.03);
-            ctx.add(e.bodyGroup, ctx.box(0.05, 0.56, 0.03, slingLeather), 0, 0.46, -0.31, 0.16, 0, -0.62);
+            ctx.drape(e.bodyGroup, p.torso, -1, [[0.2, 0.65, 0.05], [-0.22, 0.3, 0.05]], slingLeather, { step: 0.05, lift: 0.045, thick: 0.07 });
 
             const hat = ctx.hat();
             ctx.add(hat, ctx.dome(0.32, helmMat, 11), 0, -0.01, 0);
             ctx.add(hat, ctx.cyl(0.325, 0.365, 0.10, 11, helmMat), 0, -0.045, 0.02);
             ctx.add(hat, ctx.torus(0.32, 0.018, khaki, 5, 16), 0, 0.0, 0, Math.PI / 2, 0, 0);
-            ctx.add(e.headGroup, ctx.torus(0.255, 0.014, khaki, 4, 14, Math.PI), 0, 0.08, -0.02, 0, Math.PI / 2, Math.PI);
+            chinStrap(ctx, slingLeather, 0.012);
 
             ctx.info.crownY = 0.48;
             ctx.info.haloY = 0.72;
@@ -479,6 +529,7 @@
             const e = ctx.ent, p = ctx.parts;
             const toga = ctx.teamMat({ mix: 0xf7f2e6, mixAmt: 0.2, rough: 0.78 });
             const sash = ctx.teamMat({ shade: 0.52, rough: 0.68 });
+            const sashDeep = ctx.teamMat({ shade: 0.42, rough: 0.72 });
             const gold = ctx.metal(0xfacc15, { rough: 0.25 });
             const olive = ctx.mat(0x3f8f29, { rough: 0.55 });
             const oliveGold = ctx.metal(0xa3e635, { rough: 0.32, ei: 0.22 });
@@ -495,8 +546,10 @@
             ctx.add(e.bodyGroup, ctx.cyl(0.35, 0.39, 0.12, 10, toga), 0, 0.21, 0);
             ctx.add(e.bodyGroup, ctx.cyl(0.385, 0.395, 0.04, 10, gold), 0, 0.16, 0);
             ctx.add(e.bodyGroup, ctx.cyl(0.325, 0.34, 0.05, 10, gold), 0, 0.34, 0);
-            ctx.add(e.bodyGroup, ctx.box(0.11, 0.48, 0.045, sash), -0.02, 0.45, -0.305, 0.16, 0, -0.52);
-            ctx.add(e.bodyGroup, ctx.box(0.11, 0.48, 0.045, sash), -0.02, 0.45, 0.305, -0.16, 0, 0.52);
+            // Draped sash: three overlapping folds wrapped shoulder to hip, front and back
+            [-1, 1].forEach(dir => [[0, 0.075, 0.03], [0.055, 0.06, 0.024], [-0.055, 0.06, 0.024]].forEach(([o, w, lift], i) => {
+                ctx.drape(e.bodyGroup, p.torso, dir, [[-0.17 + o * 0.5, 0.67, w], [0.02 + o, 0.5 + o * 0.5, w * 1.1], [0.21 + o * 0.6, 0.33 + o * 0.7, w * 1.2]], i ? sashDeep : sash, { step: 0.05, lift, seed: i });
+            }));
             ctx.add(e.bodyGroup, ctx.box(0.13, 0.08, 0.32, sash), -0.18, 0.65, 0);
             ctx.add(e.bodyGroup, ctx.ball(0.06, gold), -0.19, 0.65, -0.19);
             [p.leftArm, p.rightArm].forEach(arm => {
@@ -510,7 +563,9 @@
             });
 
             const hat = ctx.hat();
-            ctx.add(hat, ctx.dome(0.268, hair, 10), 0, -0.14, 0.01);
+            ctx.add(hat, ctx.dome(0.272, hair, 10), 0, -0.1, 0.015);
+            ctx.add(hat, ctx.fused('caesarFringe', hair, G => [-3, -2, -1, 0, 1, 2, 3].map(i =>
+                [G.refine(new THREE.ConeGeometry(0.036, 0.085, 4), { bevel: 0.05, tone: 0.1 }), [i * 0.05, -0.055, -0.262 + Math.abs(i) * 0.012], [Math.PI, 0, i * 0.08], 1, i % 2 ? 0.9 : 1.05])));
             const wreath = ctx.add(hat, ctx.group(), 0, -0.03, 0);
             ctx.put(wreath, ctx.torus(0.285, 0.02, gold, 5, 16), 0, 0, 0, Math.PI / 2, 0, 0);
             for (let i = 0; i < 14; i++) {
@@ -550,18 +605,20 @@
             ctx.setMat(p.rightFoot, shoe);
             ctx.hide(p.beard);
 
-            ctx.add(e.bodyGroup, ctx.cone(0.15, 0.34, 4, white), 0, 0.52, -0.275, Math.PI + 0.18, Math.PI / 4, 0, [1.0, 1.0, 0.32]);
+            ctx.drape(e.bodyGroup, p.torso, -1, [[0, 0.68, 0.26], [0, 0.4, 0.03]], white, { cols: 4, step: 0.05, lift: 0.012 });
             [-1, 1].forEach(s => {
-                ctx.add(e.bodyGroup, ctx.box(0.08, 0.34, 0.04, lapel), s * 0.11, 0.51, -0.295, 0.18, 0, s * -0.26);
+                ctx.drape(e.bodyGroup, p.torso, -1, [[s * 0.15, 0.675, 0.07], [s * 0.135, 0.56, 0.1], [s * 0.015, 0.37, 0.03]], lapel, { step: 0.05, lift: 0.026 });
             });
-            ctx.add(e.bodyGroup, ctx.box(0.13, 0.045, 0.035, lapel), 0, 0.63, -0.295);
-            ctx.add(e.bodyGroup, ctx.box(0.03, 0.03, 0.04, gold), 0, 0.52, -0.31);
-            ctx.add(e.bodyGroup, ctx.box(0.03, 0.03, 0.04, gold), 0, 0.43, -0.325);
+            ctx.drape(e.bodyGroup, p.torso, -1, [[0, 0.37, 0.014], [0, 0.17, 0.014]], lapel, { lift: 0.008 });
+            [-1, 1].forEach(s => ctx.add(e.bodyGroup, ctx.loft([[0, 0, 0, 0.012], [s * 0.05, 0, 0, 0.032], [s * 0.07, 0, 0, 0.03]], 6, lapel, { flatten: 0.6 }), 0, 0.625, -0.3));
+            ctx.add(e.bodyGroup, ctx.box(0.03, 0.03, 0.04, gold), 0.0, 0.345, -0.316);
+            ctx.add(e.bodyGroup, ctx.box(0.03, 0.03, 0.04, gold), 0, 0.27, -0.33);
             [p.leftArm, p.rightArm].forEach(arm => {
                 ctx.add(arm, ctx.box(0.148, 0.05, 0.148, white), 0, -0.155, 0);
             });
             const rose = ctx.add(e.bodyGroup, ctx.group(), 0.15, 0.55, -0.315);
-            ctx.put(rose, ctx.ball(0.052, roseRed), 0, 0, 0);
+            ctx.put(rose, ctx.fused('rose', roseRed, G => [0, 1, 2, 3, 4, 5].map(i =>
+                [G.refine(new THREE.DodecahedronGeometry(i ? 0.03 : 0.036, 0), { tone: 0.12 }), i ? [Math.cos(i * 1.257) * 0.03, Math.sin(i * 1.257) * 0.03, 0.008] : [0, 0, -0.016], [i, i, 0], [1, 1, 0.7], i ? 0.88 : 1.12])));
             ctx.put(rose, ctx.box(0.075, 0.025, 0.025, leafGreen), 0.03, -0.045, 0.005, 0, 0, -0.6);
 
             const stache = ctx.add(e.headGroup, ctx.group(), 0, -0.055, -0.26);
@@ -574,9 +631,14 @@
             const hat = ctx.hat();
             const fed = ctx.add(hat, ctx.group(), 0, -0.01, 0, -0.05, 0, -0.09);
             ctx.put(fed, ctx.cyl(0.45, 0.47, 0.034, 14, suit), 0, 0, 0);
-            ctx.put(fed, ctx.cyl(0.24, 0.285, 0.24, 10, suit), 0, 0.13, 0);
-            ctx.put(fed, ctx.cyl(0.282, 0.292, 0.055, 10, white), 0, 0.05, 0);
-            ctx.put(fed, ctx.box(0.08, 0.04, 0.34, lapel), 0, 0.25, 0);
+            // Pinched fedora crown: narrower at the front, creased along the top
+            ctx.put(fed, ctx.fused('fedora', suit, G => [
+                [G.loft([[0, 0.01, 0, 0.285], [0, 0.12, 0, 0.268], [0, 0.215, 0.012, 0.238], [0, 0.25, 0.02, 0.19]], 10, { flatBase: true }), [0, 0, 0], [0, 0, 0], [0.92, 1, 1.02]],
+                [G.refine(new THREE.BoxGeometry(0.1, 0.05, 0.3), { bevel: 0.3 }), [-0.085, 0.245, 0.02], [0, 0, 0.18]],
+                [G.refine(new THREE.BoxGeometry(0.1, 0.05, 0.3), { bevel: 0.3 }), [0.085, 0.245, 0.02], [0, 0, -0.18]]
+            ]));
+            ctx.put(fed, ctx.cyl(0.297, 0.306, 0.055, 10, white), 0, 0.045, 0, 0, 0, 0, [0.95, 1, 1.03]);
+            ctx.put(fed, ctx.box(0.045, 0.02, 0.26, lapel), 0, 0.252, 0.02);
 
             ctx.info.crownY = 0.5;
             ctx.info.haloY = 0.74;
@@ -617,9 +679,10 @@
                 g.textBaseline = 'middle';
                 g.fillText('11', w / 2, h / 2 + 4);
             }, { transparent: true, rough: 0.5 });
-            ctx.add(e.bodyGroup, ctx.box(0.28, 0.24, 0.015, numMat), 0, 0.45, -0.32, 0.18, 0, 0);
-            ctx.add(e.bodyGroup, ctx.box(0.28, 0.24, 0.015, numMat), 0, 0.45, 0.32, -0.18, Math.PI, 0);
-            ctx.add(e.bodyGroup, ctx.cyl(0.34, 0.37, 0.16, 10, white), 0, 0.21, 0);
+            // Painted straight onto the jersey (used to be floating plates)
+            ctx.drape(e.bodyGroup, p.torso, -1, [[0, 0.55, 0.3], [0, 0.27, 0.3]], numMat, { step: 0.05, lift: 0.008, flipU: true });
+            ctx.drape(e.bodyGroup, p.torso, 1, [[0, 0.55, 0.3], [0, 0.27, 0.3]], numMat, { step: 0.05, lift: 0.008 });
+            ctx.add(e.bodyGroup, ctx.cyl(0.35, 0.37, 0.12, 10, white), 0, 0.2, 0);
             [p.leftFoot, p.rightFoot].forEach(f => {
                 ctx.add(f, ctx.box(0.23, 0.04, 0.12, white), 0, 0.04, 0);
             });
@@ -665,6 +728,7 @@
             const hairBlack = ctx.mat(0x141317, { rough: 0.8 });
             const featherWhite = ctx.mat(0xfafaf9, { rough: 0.72 });
             const featherTip = ctx.mat(0x18181b, { rough: 0.75 });
+            const boneQuill = ctx.mat(0xd9cdb4, { rough: 0.7 });
 
             ctx.setMat(p.torso, deerskin);
             ctx.setMat(p.leftArm, deerskin);
@@ -675,8 +739,11 @@
 
             for (let i = 0; i < 14; i++) {
                 const a = (i / 14) * Math.PI * 2;
-                ctx.add(e.bodyGroup, ctx.box(0.04, 0.12, 0.03, tanFringe), Math.cos(a) * 0.365, 0.16, Math.sin(a) * 0.365, 0, -a, 0);
+                ctx.add(e.bodyGroup, ctx.box(0.045, 0.12, 0.03, tanFringe), Math.cos(a) * 0.35, 0.165, Math.sin(a) * 0.35, 0, Math.PI / 2 - a, 0);
             }
+            ctx.add(e.bodyGroup, ctx.cyl(0.352, 0.362, 0.045, 14, beadMain), 0, 0.225, 0);
+            // Bone-bead breastplate
+            [0, 1, 2, 3].forEach(i => ctx.drape(e.bodyGroup, p.torso, -1, [[-0.085 + i * 0.006, 0.52 - i * 0.045, 0.028], [0.085 - i * 0.006, 0.52 - i * 0.045, 0.028]], i % 2 ? boneQuill : turquoise, { step: 0.04, lift: 0.024 }));
             ctx.add(e.bodyGroup, ctx.cyl(0.285, 0.34, 0.11, 10, beadMain), 0, 0.61, 0);
             ctx.add(e.bodyGroup, ctx.cyl(0.31, 0.325, 0.045, 10, turquoise), 0, 0.56, 0);
             ctx.add(e.bodyGroup, ctx.cyl(0.335, 0.35, 0.055, 10, moccasin), 0, 0.31, 0);
@@ -691,7 +758,7 @@
             });
 
             const hat = ctx.hat();
-            ctx.add(hat, ctx.dome(0.275, hairBlack, 10), 0, -0.12, 0.01);
+            ctx.add(hat, ctx.dome(0.278, hairBlack, 10), 0, -0.07, 0.015);
             ctx.add(hat, ctx.cyl(0.288, 0.292, 0.08, 12, beadMain), 0, -0.04, 0);
             ctx.add(hat, ctx.cyl(0.293, 0.293, 0.035, 12, turquoise), 0, -0.04, 0);
             const featherCount = 7;
@@ -699,8 +766,10 @@
                 const t = (i / (featherCount - 1)) - 0.5;
                 const f = ctx.add(hat, ctx.group(), Math.sin(t * 2.1) * 0.22, 0.02, 0.08 - Math.cos(t * 2.1) * 0.04, -0.18, 0, -t * 1.45);
                 ctx.put(f, ctx.cyl(0.024, 0.024, 0.08, 5, beadMain), 0, 0.04, 0);
-                ctx.put(f, ctx.box(0.085, 0.28, 0.024, featherWhite), 0, 0.2, 0);
-                ctx.put(f, ctx.cone(0.052, 0.14, 4, featherTip), 0, 0.4, 0, 0, Math.PI / 4, 0, [1.1, 1.0, 0.35]);
+                // Shaped eagle feather: slim quill end, full vane, dark tip
+                ctx.put(f, ctx.loft([[0, 0.06, 0, 0.014], [0, 0.14, 0, 0.042], [0, 0.25, 0, 0.052], [0, 0.35, 0, 0.049]], 6, featherWhite, { flatten: 0.3 }));
+                ctx.put(f, ctx.loft([[0, 0.34, 0, 0.0495], [0, 0.41, 0, 0.036], [0, 0.475, 0, 0]], 6, featherTip, { flatten: 0.3 }));
+                ctx.put(f, ctx.box(0.008, 0.32, 0.034, boneQuill), 0, 0.2, 0);
             }
 
             ctx.info.crownY = 0.62;
@@ -751,11 +820,11 @@
 
             const hat = ctx.hat();
             ctx.setMat(p.head, towerMain);
-            ctx.add(hat, ctx.cyl(0.37, 0.30, 0.26, 14, towerMain), 0, -0.05, 0);
-            ctx.add(e.headGroup, ctx.box(0.36, 0.13, 0.08, slitDark), 0, 0.08, -0.25);
-            p.eyeWhites.forEach(ew => ctx.move(ew, ew.position.x, 0.08, -0.285));
-            p.pupils.forEach(pu => ctx.move(pu, pu.position.x, 0.08, -0.298));
-            ctx.move(p.nose, 0, -0.01, -0.32);
+            ctx.add(e.headGroup, ctx.cyl(0.37, 0.30, 0.26, 14, towerMain), 0, 0.13, 0); // stays on under a Santa hat
+            ctx.add(e.headGroup, ctx.box(0.31, 0.125, 0.08, slitDark), 0, 0.08, -0.292);
+            p.eyeWhites.forEach(ew => ctx.move(ew, ew.position.x, 0.08, -0.315));
+            p.pupils.forEach(pu => ctx.move(pu, pu.position.x, 0.08, -0.328));
+            ctx.move(p.nose, 0, -0.01, -0.345);
 
             ctx.add(hat, ctx.cyl(0.38, 0.38, 0.08, 14, stoneTrim), 0, 0.12, 0);
             ctx.add(hat, ctx.cyl(0.28, 0.28, 0.05, 12, slitDark), 0, 0.15, 0);
@@ -765,10 +834,24 @@
                     Math.cos(a) * 0.325, 0.24, Math.sin(a) * 0.325, 0, -a + Math.PI / 2, 0);
             }
 
+            // Arched door, arrow slits and a team pennant ring of studs
+            const door = ctx.mat(0x4a2f1b, { rough: 0.85 });
+            ctx.add(e.bodyGroup, ctx.fused('rookDoor', door, G => [
+                [G.refine(new THREE.BoxGeometry(0.16, 0.17, 0.05)), [0, 0.365, -0.345]],
+                [G.refine(new THREE.CylinderGeometry(0.08, 0.08, 0.05, 10), { bevel: 0 }), [0, 0.45, -0.345], [Math.PI / 2, 0, 0]],
+                [G.refine(new THREE.BoxGeometry(0.15, 0.018, 0.062)), [0, 0.41, -0.345], [0, 0, 0], 1, 0.55],
+                [G.refine(new THREE.BoxGeometry(0.15, 0.018, 0.062)), [0, 0.33, -0.345], [0, 0, 0], 1, 0.55]
+            ]));
+            [Math.PI * 0.28, Math.PI * 0.72, -Math.PI * 0.72, -Math.PI * 0.28].forEach(a => {
+                ctx.add(e.bodyGroup, ctx.box(0.035, 0.15, 0.03, slitDark), Math.sin(a) * 0.325, 0.56, -Math.cos(a) * 0.325, 0, -a, 0);
+            });
+            gloves(ctx, stoneTrim);
+
             ctx.info.faceDZ = -0.1;
             ctx.info.crownY = 0.56;
             ctx.info.haloY = 0.8;
-            ctx.info.santaY = 0.28;
+            ctx.info.crownFixed = true;
+            ctx.info.santaY = 0.25;
         }
     });
 
@@ -845,10 +928,14 @@
             });
 
             const hat = ctx.hat();
+            gloves(ctx, faceWhite);
+            [p.leftArm, p.rightArm].forEach(arm => ctx.add(arm, ctx.cyl(0.105, 0.115, 0.045, 8, yellow), 0, -0.14, 0));
             const mini = ctx.add(hat, ctx.group(), 0.05, 0.04, 0, 0.08, 0, -0.26);
+            ctx.put(mini, ctx.cyl(0.15, 0.16, 0.035, 8, faceWhite), 0, 0.01, 0);
             ctx.put(mini, ctx.cone(0.14, 0.34, 8, polkaMat), 0, 0.17, 0);
             ctx.put(mini, ctx.ball(0.065, yellow), 0, 0.35, 0);
 
+            ctx.info.crownFixed = true;
             ctx.info.crownY = 0.58;
             ctx.info.haloY = 0.84;
         }

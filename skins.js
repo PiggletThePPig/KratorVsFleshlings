@@ -88,7 +88,7 @@
             this.reverts = [];    // undo functions (material swaps, hides, scales)
             this.animators = [];  // per-frame callbacks fn(t, dt, speedFactor, ent)
             this.materials = [];  // materials we created (disposed on revert)
-            this.geometries = [];
+            this.geometries = []; // fitted to this body only, so disposed with the outfit
             this.info = {};       // layout hints for bling (crownY, haloY, faceDZ, ...)
             this._hatNode = null;
         }
@@ -132,6 +132,7 @@
                 roughness: o.rough !== undefined ? o.rough : 0.8,
                 metalness: o.metal !== undefined ? o.metal : 0.05,
                 flatShading: o.flat !== false,
+                vertexColors: true,
                 emissive: o.emissive !== undefined ? o.emissive : 0x000000,
                 emissiveIntensity: o.ei !== undefined ? o.ei : 1.0,
                 side: o.side !== undefined ? o.side : THREE.FrontSide,
@@ -180,6 +181,7 @@
                 roughness: o.rough !== undefined ? o.rough : 0.75,
                 metalness: o.metal !== undefined ? o.metal : 0.05,
                 flatShading: o.flat !== false,
+                vertexColors: true,
                 emissive: o.emissive !== undefined ? o.emissive : 0x000000,
                 emissiveMap: o.emissiveMap ? t : null,
                 emissiveIntensity: o.ei !== undefined ? o.ei : 1.0,
@@ -192,15 +194,16 @@
         }
 
         // ---------- Geometry -> Mesh helpers (not yet attached) ----------
-        _mesh(geo, m) {
-            this.geometries.push(geo);
-            const mesh = new THREE.Mesh(geo, m);
+        // Shapes come from KVFGeo's shared cache (chipped edges + facet tones), so they are not disposed per outfit
+        _mesh(geo, m, o = {}) {
+            const flatDecal = !!(m && (m.map || m.transparent));
+            const mesh = new THREE.Mesh(KVFGeo.refine(geo, Object.assign(flatDecal ? { bevel: 0 } : {}, o)), m);
             mesh.castShadow = true;
             return mesh;
         }
         box(w, h, d, m) { return this._mesh(new THREE.BoxGeometry(w, h, d), m); }
         cyl(rt, rb, h, seg, m, open = false) { return this._mesh(new THREE.CylinderGeometry(rt, rb, h, seg || 8, 1, open), m); }
-        cone(r, h, seg, m) { return this._mesh(new THREE.ConeGeometry(r, h, seg || 8), m); }
+        cone(r, h, seg, m) { return this._mesh(new THREE.ConeGeometry(r, h, seg || 8), m, { bevel: 0.035 }); } // light chip keeps points pointy
         ball(r, m, detail = 0) { return this._mesh(new THREE.DodecahedronGeometry(r, detail), m); }
         ico(r, m, detail = 0) { return this._mesh(new THREE.IcosahedronGeometry(r, detail), m); }
         octa(r, m) { return this._mesh(new THREE.OctahedronGeometry(r, 0), m); }
@@ -210,6 +213,29 @@
         }
         dome(r, m, seg = 10) { return this.sphere(r, m, seg, Math.max(4, Math.floor(seg / 2)), 0, Math.PI * 2, 0, Math.PI * 0.5); }
         torus(r, tube, m, rs = 6, ts = 16, arc = Math.PI * 2) { return this._mesh(new THREE.TorusGeometry(r, tube, rs, ts, arc), m); }
+        loft(spine, seg, m, o = {}) { return this.shape(KVFGeo.once('loft' + JSON.stringify([spine, seg, o]), () => KVFGeo.loft(spine, seg, o)), m); }
+        cloth(w, h, m, o = {}) { return this.shape(KVFGeo.once('cloth' + JSON.stringify([w, h, o]), () => KVFGeo.cloth(w, h, o)), m); }
+        // Ready-made KVFGeo geometry (merged shapes etc.)
+        shape(geometry, m) {
+            const mesh = new THREE.Mesh(geometry, m);
+            mesh.castShadow = true;
+            return mesh;
+        }
+        // Many shapes, one mesh. parts: [geometry, [x,y,z], [rx,ry,rz], scale, tint]; key must be unique per shape
+        fused(key, m, makeParts) { return this.shape(KVFGeo.once('skin|' + this.role + '|' + key, () => KVFGeo.merge(makeParts(KVFGeo))), m); }
+        // Cloth, paint or cracks that follow the body. on: body part(s) to lie on; dir: -1 front, 1 back
+        drape(parent, on, dir, path, m, o = {}) {
+            const probe = KVFGeo.surface(parent, Array.isArray(on) ? on : [on], dir);
+            const flatDecal = !!(m.map || m.transparent);
+            const mesh = this.shape(KVFGeo.drape(probe, dir, path, Object.assign(flatDecal ? { flat: true, cols: 8, tone: 0 } : {}, o)), m);
+            if (flatDecal) mesh.castShadow = false;
+            this.geometries.push(mesh.geometry);
+            parent.add(mesh);
+            this.nodes.push(mesh);
+            return mesh;
+        }
+        // Drifting sparks and auras: ignored when working out where accessories sit
+        loose(obj) { obj.userData.loose = true; return obj; }
         group() { return new THREE.Group(); }
 
         // Set transform helper (returns obj). Scale may be a number or [x,y,z].
@@ -312,8 +338,8 @@
             for (let i = this.reverts.length - 1; i >= 0; i--) {
                 try { this.reverts[i](); } catch (e) {}
             }
-            this.materials.forEach(m => { try { m.dispose(); } catch (e) {} });
             this.geometries.forEach(g => { try { g.dispose(); } catch (e) {} });
+            this.materials.forEach(m => { try { m.dispose(); } catch (e) {} });
             if (this.textures) {
                 this.textures.forEach(t => { try { t.dispose(); } catch (e) {} });
                 this.textures = [];
@@ -322,7 +348,6 @@
             this.reverts = [];
             this.animators = [];
             this.materials = [];
-            this.geometries = [];
         }
     }
 
